@@ -17,6 +17,13 @@ enum class CallPhase {
     ACTIVE,
 }
 
+data class AudioHardwareDiagnostics(
+    val modeLabel: String = "NORMAL",
+    val commDeviceLabel: String = "NONE",
+    val inputDevicesLabel: String = "—",
+    val headsetDetected: Boolean = false,
+)
+
 sealed interface LastCallOutcome {
     data class Ended(
         val durationFormatted: String,
@@ -29,9 +36,12 @@ sealed interface LastCallOutcome {
 
 data class CallUiState(
     val phase: CallPhase = CallPhase.IDLE,
-    val audioMode: AudioModeOption = AudioModeOption.STANDARD,
-    val audioRoute: AudioRoute = AudioRoute.EARPIECE,
+    val audioMode: AudioModeOption = AudioModeOption.COMMUNICATION,
+    val audioRoute: AudioRoute = AudioRoute.SPEAKER,
     val elapsedSeconds: Long = 0L,
+    val isSilentStreamActive: Boolean = false,
+    val telecomStatusLabel: String = "OFF",
+    val diagnostics: AudioHardwareDiagnostics = AudioHardwareDiagnostics(),
     val lastOutcome: LastCallOutcome? = null,
     val isDarkTheme: Boolean = true,
 ) {

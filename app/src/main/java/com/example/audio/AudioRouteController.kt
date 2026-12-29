@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import com.example.data.AudioHardwareDiagnostics
 import com.example.data.AudioRoute
 
 class AudioRouteController(context: Context) {
@@ -16,9 +17,26 @@ class AudioRouteController(context: Context) {
         try {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         } catch (_: SecurityException) {
-            // Best-effort on restricted devices/emulators
+            // Best-effort on restricted devices
         }
         applyRoute(route)
+    }
+
+    fun findTargetOutputDevice(route: AudioRoute): AudioDeviceInfo? {
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return when (route) {
+            AudioRoute.SPEAKER -> {
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            }
+            AudioRoute.EARPIECE -> {
+                outputs.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                } ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+        }
     }
 
     fun applyRoute(route: AudioRoute) {
@@ -29,7 +47,6 @@ class AudioRouteController(context: Context) {
                     devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
                 }
                 AudioRoute.EARPIECE -> {
-                    // Prefer wired/USB/Bluetooth headset if connected; otherwise use earpiece.
                     devices.firstOrNull {
                         it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                             it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
@@ -38,14 +55,20 @@ class AudioRouteController(context: Context) {
                     } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
                 }
             }
-            if (targetDevice != null) {
+            val commApplied = if (targetDevice != null) {
                 try {
                     audioManager.setCommunicationDevice(targetDevice)
                 } catch (_: IllegalArgumentException) {
-                    // Ignore if device disappeared concurrently
+                    false
                 }
             } else {
                 audioManager.clearCommunicationDevice()
+                false
+            }
+            // Legacy hint fallback for stubborn vendor HALs if setCommunicationDevice returned false.
+            if (!commApplied) {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = (route == AudioRoute.SPEAKER)
             }
         } else {
             @Suppress("DEPRECATION")
@@ -69,5 +92,59 @@ class AudioRouteController(context: Context) {
         } catch (_: SecurityException) {
             audioManager.mode = previousMode
         }
+    }
+
+    fun readDiagnostics(): AudioHardwareDiagnostics {
+        val modeLabel = when (audioManager.mode) {
+            AudioManager.MODE_IN_COMMUNICATION -> "IN_COMM"
+            AudioManager.MODE_IN_CALL -> "IN_CALL"
+            AudioManager.MODE_RINGTONE -> "RINGTONE"
+            AudioManager.MODE_NORMAL -> "NORMAL"
+            else -> "OTHER"
+        }
+
+        val commDeviceLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            deviceTypeLabel(audioManager.communicationDevice?.type)
+        } else {
+            @Suppress("DEPRECATION")
+            if (audioManager.isSpeakerphoneOn) "SPEAKER" else "DEFAULT"
+        }
+
+        val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val inputNames = inputs
+            .map { deviceTypeLabel(it.type) }
+            .filter { it != "UNKNOWN" && it != "TELEPHONY" }
+            .distinct()
+
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val headsetTypes = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+        )
+        val headsetDetected = inputs.any { it.type in headsetTypes } ||
+            outputs.any { it.type in headsetTypes }
+
+        return AudioHardwareDiagnostics(
+            modeLabel = modeLabel,
+            commDeviceLabel = commDeviceLabel,
+            inputDevicesLabel = if (inputNames.isEmpty()) "NONE" else inputNames.joinToString(", "),
+            headsetDetected = headsetDetected,
+        )
+    }
+
+    private fun deviceTypeLabel(type: Int?): String = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "EARPIECE"
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> "BUILTIN_MIC"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED_HEADSET"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "WIRED_HP"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_HEADSET"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_AUDIO"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BT_SCO"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BT_A2DP"
+        AudioDeviceInfo.TYPE_TELEPHONY -> "TELEPHONY"
+        null -> "NONE"
+        else -> "UNKNOWN"
     }
 }

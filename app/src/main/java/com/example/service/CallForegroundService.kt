@@ -16,11 +16,13 @@ import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.audio.AudioRouteController
+import com.example.audio.SilentVoiceStream
 import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
 import com.example.data.CallPhase
 import com.example.data.LastCallOutcome
 import com.example.data.formatDuration
+import com.example.telecom.TelecomCallBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,9 +38,10 @@ import kotlinx.coroutines.launch
 
 data class CallSessionSnapshot(
     val phase: CallPhase = CallPhase.IDLE,
-    val audioMode: AudioModeOption = AudioModeOption.STANDARD,
-    val audioRoute: AudioRoute = AudioRoute.EARPIECE,
+    val audioMode: AudioModeOption = AudioModeOption.COMMUNICATION,
+    val audioRoute: AudioRoute = AudioRoute.SPEAKER,
     val elapsedSeconds: Long = 0L,
+    val isSilentStreamActive: Boolean = false,
     val lastOutcome: LastCallOutcome? = null,
 )
 
@@ -60,25 +63,32 @@ object CallSessionStore {
 }
 
 /**
- * Lightweight specialUse foreground service that keeps the simulated call timer and optional
- * MODE_IN_COMMUNICATION audio routing alive in the background with ZERO microphone usage.
+ * Zero-microphone specialUse foreground service that replicates the three non-mic triggers
+ * WhatsApp and Jitsi use to switch a stuck-headset Android phone onto built-in speakerphone:
+ *  1. Self-managed TelecomManager ConnectionService call (ROUTE_SPEAKER / CallEndpoint.TYPE_SPEAKER)
+ *  2. AudioManager.MODE_IN_COMMUNICATION + setCommunicationDevice(TYPE_BUILTIN_SPEAKER)
+ *  3. Output-only silent AudioTrack (USAGE_VOICE_COMMUNICATION) looping zeros to engage the HAL mixer
+ *
+ * No microphone stream is ever opened, so dictation apps like Wispr Flow see zero recording lock.
  */
 class CallForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var routeController: AudioRouteController
+    private lateinit var silentVoiceStream: SilentVoiceStream
     private lateinit var notificationManager: NotificationManager
 
     private var timerJob: Job? = null
     private var callStartElapsedRealtime: Long = 0L
     private var isSessionActive: Boolean = false
     private var lastNotifiedSecond: Long = -1L
-    private var lastNotifiedMode: AudioModeOption = AudioModeOption.STANDARD
+    private var lastNotifiedMode: AudioModeOption = AudioModeOption.COMMUNICATION
 
     override fun onCreate() {
         super.onCreate()
         routeController = AudioRouteController(applicationContext)
+        silentVoiceStream = SilentVoiceStream()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
     }
@@ -102,7 +112,7 @@ class CallForegroundService : Service() {
                 if (mode != null) {
                     CallSessionStore.setAudioMode(mode)
                     if (isSessionActive) {
-                        applyCurrentAudioMode(mode, CallSessionStore.state.value.audioRoute)
+                        applyOverrideState(mode, CallSessionStore.state.value.audioRoute)
                         refreshNotificationIfNeeded(force = true)
                     }
                 }
@@ -113,7 +123,9 @@ class CallForegroundService : Service() {
                 if (route != null) {
                     CallSessionStore.setAudioRoute(route)
                     if (isSessionActive && CallSessionStore.state.value.audioMode == AudioModeOption.COMMUNICATION) {
+                        TelecomCallBridge.updateRoute(route)
                         routeController.applyRoute(route)
+                        silentVoiceStream.updatePreferredDevice(routeController.findTargetOutputDevice(route))
                     }
                 }
             }
@@ -152,17 +164,18 @@ class CallForegroundService : Service() {
             return
         }
 
-        applyCurrentAudioMode(mode, route)
-
         isSessionActive = true
         callStartElapsedRealtime = SystemClock.elapsedRealtime()
         lastNotifiedSecond = 0L
         lastNotifiedMode = mode
 
+        applyOverrideState(mode, route)
+
         CallSessionStore.update {
             it.copy(
                 phase = CallPhase.ACTIVE,
                 elapsedSeconds = 0L,
+                isSilentStreamActive = silentVoiceStream.isPlaying,
                 lastOutcome = null,
             )
         }
@@ -170,12 +183,21 @@ class CallForegroundService : Service() {
         startTimer()
     }
 
-    private fun applyCurrentAudioMode(mode: AudioModeOption, route: AudioRoute) {
+    private fun applyOverrideState(mode: AudioModeOption, route: AudioRoute) {
         if (mode == AudioModeOption.COMMUNICATION) {
+            // 1. Enter self-managed Telecom call (WhatsApp / Jitsi OS path)
+            TelecomCallBridge.startSelfManagedCall(applicationContext, route)
+            // 2. Enter MODE_IN_COMMUNICATION and lock speakerphone/earpiece device
             routeController.enterCallAudioMode(route)
+            // 3. Start looping silent VOICE_COMMUNICATION AudioTrack to kick the audio HAL mux
+            val targetDevice = routeController.findTargetOutputDevice(route)
+            silentVoiceStream.start(targetDevice)
         } else {
+            silentVoiceStream.stop()
+            TelecomCallBridge.endSelfManagedCall()
             routeController.restoreDefaultAudioMode()
         }
+        CallSessionStore.update { it.copy(isSilentStreamActive = silentVoiceStream.isPlaying) }
     }
 
     private fun endCallSession() {
@@ -191,12 +213,15 @@ class CallForegroundService : Service() {
             .coerceAtLeast(CallSessionStore.state.value.elapsedSeconds)
         val formattedDuration = formatDuration(finalElapsedSeconds)
 
+        silentVoiceStream.stop()
+        TelecomCallBridge.endSelfManagedCall()
         routeController.restoreDefaultAudioMode()
 
         CallSessionStore.update {
             it.copy(
                 phase = CallPhase.IDLE,
                 elapsedSeconds = 0L,
+                isSilentStreamActive = false,
                 lastOutcome = LastCallOutcome.Ended(durationFormatted = formattedDuration),
             )
         }
@@ -209,9 +234,20 @@ class CallForegroundService : Service() {
         timerJob = serviceScope.launch {
             while (isActive && isSessionActive) {
                 val elapsed = (SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L
-                CallSessionStore.update { it.copy(elapsedSeconds = elapsed) }
+                val mode = CallSessionStore.state.value.audioMode
+                val route = CallSessionStore.state.value.audioRoute
+                // Re-assert communication route gently if system dropped it during FORCE SPKR.
+                if (mode == AudioModeOption.COMMUNICATION) {
+                    routeController.applyRoute(route)
+                }
+                CallSessionStore.update {
+                    it.copy(
+                        elapsedSeconds = elapsed,
+                        isSilentStreamActive = silentVoiceStream.isPlaying,
+                    )
+                }
                 refreshNotificationIfNeeded(force = false)
-                delay(250L)
+                delay(1000L)
             }
         }
     }
@@ -301,6 +337,8 @@ class CallForegroundService : Service() {
         timerJob = null
         if (isSessionActive) {
             isSessionActive = false
+            silentVoiceStream.stop()
+            TelecomCallBridge.endSelfManagedCall()
             routeController.restoreDefaultAudioMode()
         }
         serviceScope.cancel()

@@ -70,6 +70,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AudioHardwareDiagnostics
 import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
 import com.example.data.CallPhase
@@ -178,36 +179,36 @@ fun CallScreen(
                     )
                 }
 
-                // Center Stage: Status, Timer, Carrier Wave, Mode note, Outcome
+                // Center Stage: Status, Timer, Carrier Wave, Real Hardware Diagnostics
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 28.dp),
+                        .padding(vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     CallStatusIndicator(isCallActive = uiState.isCallActive)
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = uiState.formattedTimer,
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 68.sp),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 62.sp),
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("call_timer_text"),
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     CarrierWaveIndicator(
                         isActive = uiState.isCallActive,
-                        modifier = Modifier.padding(vertical = 12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = stringResource(R.string.spec_no_mic),
@@ -216,33 +217,29 @@ fun CallScreen(
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    Text(
-                        text = if (uiState.audioMode == AudioModeOption.COMMUNICATION) {
-                            stringResource(R.string.spec_comm_note)
-                        } else {
-                            stringResource(R.string.spec_standard_note)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        textAlign = TextAlign.Center,
+                    HardwareDiagnosticsPanel(
+                        diagnostics = uiState.diagnostics,
+                        telecomStatus = uiState.telecomStatusLabel,
+                        isSilentStreamActive = uiState.isSilentStreamActive,
                     )
-
-                    Spacer(modifier = Modifier.height(20.dp))
 
                     AnimatedVisibility(
                         visible = !uiState.isCallActive && uiState.lastOutcome != null,
                         enter = fadeIn() + slideInVertically { it / 3 },
                         exit = fadeOut() + slideOutVertically { it / 3 },
                     ) {
-                        uiState.lastOutcome?.let { outcome ->
-                            OutcomeBadge(outcome = outcome)
+                        Column {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            uiState.lastOutcome?.let { outcome ->
+                                OutcomeBadge(outcome = outcome)
+                            }
                         }
                     }
                 }
 
-                // Bottom Controls: Audio Route & Large Call Button
+                // Bottom Controls: Audio Route & Large Override Button
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -279,6 +276,71 @@ fun CallScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HardwareDiagnosticsPanel(
+    diagnostics: AudioHardwareDiagnostics,
+    telecomStatus: String,
+    isSilentStreamActive: Boolean,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("hardware_diagnostics_panel"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (diagnostics.headsetDetected) {
+            Text(
+                text = "● ${stringResource(R.string.diag_jack_warning)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        DiagnosticRow(stringResource(R.string.diag_mode), diagnostics.modeLabel)
+        DiagnosticRow(stringResource(R.string.diag_comm_device), diagnostics.commDeviceLabel)
+        DiagnosticRow(stringResource(R.string.diag_telecom), telecomStatus)
+        DiagnosticRow(
+            stringResource(R.string.diag_silent_tx),
+            if (isSilentStreamActive) "RUNNING" else "OFF",
+        )
+        DiagnosticRow(stringResource(R.string.diag_inputs), diagnostics.inputDevicesLabel)
+    }
+}
+
+@Composable
+private fun DiagnosticRow(
+    key: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = key,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
     }
 }
 
@@ -534,33 +596,22 @@ private fun PrimaryCallButton(
 
 @Preview(showBackground = true)
 @Composable
-private fun CallScreenIdlePreview() {
+private fun CallScreenDiagnosticsPreview() {
     MonoCallTheme(darkTheme = true) {
-        CallScreen(
-            uiState = CallUiState(
-                phase = CallPhase.IDLE,
-                audioMode = AudioModeOption.STANDARD,
-                audioRoute = AudioRoute.EARPIECE,
-                lastOutcome = LastCallOutcome.Ended("01:24"),
-            ),
-            onSelectAudioMode = {},
-            onSelectAudioRoute = {},
-            onCallButtonClick = {},
-            onToggleTheme = {},
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun CallScreenActivePreview() {
-    MonoCallTheme(darkTheme = false) {
         CallScreen(
             uiState = CallUiState(
                 phase = CallPhase.ACTIVE,
                 audioMode = AudioModeOption.COMMUNICATION,
                 audioRoute = AudioRoute.SPEAKER,
-                elapsedSeconds = 83L,
+                elapsedSeconds = 42L,
+                isSilentStreamActive = true,
+                telecomStatusLabel = "ACTIVE",
+                diagnostics = AudioHardwareDiagnostics(
+                    modeLabel = "IN_COMM",
+                    commDeviceLabel = "SPEAKER",
+                    inputDevicesLabel = "WIRED_HEADSET, BUILTIN_MIC",
+                    headsetDetected = true,
+                ),
             ),
             onSelectAudioMode = {},
             onSelectAudioRoute = {},

@@ -4,43 +4,49 @@
     <!-- Status & Header -->
     <string name="offline_badge">OFFLINE</string>
     <string name="status_standby">STANDBY</string>
-    <string name="status_active">CALL ACTIVE</string>
+    <string name="status_active">OVERRIDE ACTIVE</string>
 
     <!-- Audio Mode Toggle -->
     <string name="mode_label">CALL MODE</string>
     <string name="mode_standard">STANDARD</string>
     <string name="mode_standard_full">MODE_NORMAL (Safe)</string>
-    <string name="mode_comm">COMM MODE</string>
-    <string name="mode_comm_full">MODE_IN_COMMUNICATION</string>
-    <string name="cd_mode_standard">Use standard audio mode with no call lock</string>
-    <string name="cd_mode_comm">Use MODE_IN_COMMUNICATION for earpiece and speaker routing</string>
+    <string name="mode_comm">FORCE SPKR</string>
+    <string name="mode_comm_full">TELECOM + SILENT STREAM</string>
+    <string name="cd_mode_standard">Use standard audio mode with no call override</string>
+    <string name="cd_mode_comm">Activate Telecom call mode and silent speakerphone stream</string>
 
     <!-- Audio Route -->
     <string name="route_label">AUDIO ROUTE</string>
     <string name="route_speaker">SPEAKER</string>
     <string name="route_earpiece">EARPIECE</string>
-    <string name="cd_route_speaker">Route audio to speakerphone</string>
-    <string name="cd_route_earpiece">Route audio to earpiece or headphones</string>
+    <string name="cd_route_speaker">Force audio routing to built-in speakerphone</string>
+    <string name="cd_route_earpiece">Force audio routing to earpiece or headset</string>
 
     <!-- Call Controls -->
-    <string name="action_start_call">START CALL</string>
-    <string name="action_end_call">END CALL</string>
-    <string name="cd_start_call">Start simulated offline call</string>
-    <string name="cd_end_call">End simulated call</string>
+    <string name="action_start_call">START OVERRIDE</string>
+    <string name="action_end_call">STOP OVERRIDE</string>
+    <string name="cd_start_call">Start offline call speakerphone override</string>
+    <string name="cd_end_call">Stop offline call speakerphone override</string>
     <string name="timer_initial">00:00</string>
-    <string name="spec_no_mic">NO MIC · NO RECORDING · NO NETWORK</string>
-    <string name="spec_comm_note">Audio routing active · zero microphone capture</string>
-    <string name="spec_standard_note">Standard mode · full background coexistence</string>
+    <string name="spec_no_mic">NO MIC RECORDING · OUTPUT STREAM ONLY</string>
     <string name="cd_toggle_theme">Toggle black or white monochrome theme</string>
-    <string name="cd_carrier_wave">Simulated call line indicator</string>
+    <string name="cd_carrier_wave">Simulated call carrier wave indicator</string>
     <string name="last_outcome_ended">ENDED · %1$s</string>
 
+    <!-- Hardware Diagnostics -->
+    <string name="diag_mode">MODE</string>
+    <string name="diag_comm_device">COMM DEV</string>
+    <string name="diag_telecom">TELECOM</string>
+    <string name="diag_silent_tx">SILENT TX</string>
+    <string name="diag_inputs">INPUTS</string>
+    <string name="diag_jack_warning">STUCK HEADSET DETECTED</string>
+
     <!-- Notification -->
-    <string name="notif_channel_name">Active Simulated Call</string>
-    <string name="notif_channel_desc">Shows ongoing simulated call timer and End Call control</string>
+    <string name="notif_channel_name">Active Speakerphone Override</string>
+    <string name="notif_channel_desc">Shows ongoing call-routing session and Stop control</string>
     <string name="notif_title_active">MonoCall Active</string>
     <string name="notif_text_standard">Standard mode · %1$s</string>
-    <string name="notif_text_comm">Comm mode · %1$s</string>
-    <string name="notif_action_end">END CALL</string>
+    <string name="notif_text_comm">Speakerphone override · %1$s</string>
+    <string name="notif_action_end">STOP</string>
     <string name="error_service_start">Unable to start call service.</string>
 </resources>
