@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -58,22 +59,51 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            val permissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission(),
-            ) { granted ->
-                val permanentlyDenied = !granted && !ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    Manifest.permission.RECORD_AUDIO,
-                )
+            val permissionsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                val micGranted = results[Manifest.permission.RECORD_AUDIO]
+                    ?: (ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED)
+                val permanentlyDenied = !micGranted &&
+                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.RECORD_AUDIO,
+                    )
                 callViewModel.updateMicPermission(
-                    granted = granted,
+                    granted = micGranted,
                     permanentlyDenied = permanentlyDenied,
                 )
-                if (granted && startCallAfterGrant) {
+                if (micGranted && startCallAfterGrant) {
                     startCallAfterGrant = false
                     callViewModel.startCall()
                 } else {
                     startCallAfterGrant = false
+                }
+            }
+
+            fun requestRequiredPermissions() {
+                val toRequest = buildList {
+                    if (ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        add(Manifest.permission.RECORD_AUDIO)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+                if (toRequest.isNotEmpty()) {
+                    permissionsLauncher.launch(toRequest.toTypedArray())
                 }
             }
 
@@ -114,12 +144,12 @@ class MainActivity : ComponentActivity() {
                             openAppSettings()
                         } else {
                             startCallAfterGrant = true
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            requestRequiredPermissions()
                         }
                     },
                     onRequestMicPermission = {
                         startCallAfterGrant = false
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        requestRequiredPermissions()
                     },
                     onOpenAppSettings = ::openAppSettings,
                     onToggleArchive = callViewModel::setArchiveVisible,

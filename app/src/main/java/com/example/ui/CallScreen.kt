@@ -215,6 +215,7 @@ fun CallScreen(
                 ) {
                     CallStatusIndicator(
                         isCallActive = uiState.isCallActive,
+                        isMicYielded = uiState.isMicYielded,
                         hasMicPermission = uiState.hasMicPermission,
                     )
 
@@ -233,7 +234,7 @@ fun CallScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     WaveformVisualizer(
                         samples = uiState.waveformSamples,
-                        isActive = uiState.isCallActive,
+                        isActive = uiState.isCallActive && !uiState.isMicYielded,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -241,13 +242,26 @@ fun CallScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = uiState.activeFormat.label,
+                        text = if (uiState.isCallActive) {
+                            "${uiState.activeFormat.label} · ${stringResource(R.string.mode_badge_comm)}"
+                        } else {
+                            uiState.activeFormat.label
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
+
+                    // Auto-yield notice while another app (e.g., Wispr Flow) owns the microphone
+                    AnimatedVisibility(
+                        visible = uiState.isCallActive && uiState.isMicYielded,
+                        enter = fadeIn() + slideInVertically { it / 3 },
+                        exit = fadeOut() + slideOutVertically { it / 3 },
+                    ) {
+                        YieldedStatusBanner()
+                    }
 
                     // Permission notice (inline, minimal, only when mic permission missing)
                     AnimatedVisibility(
@@ -453,6 +467,7 @@ private fun SectionHeaderRow(
 @Composable
 private fun CallStatusIndicator(
     isCallActive: Boolean,
+    isMicYielded: Boolean,
     hasMicPermission: Boolean,
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "rec_dot_pulse")
@@ -467,6 +482,7 @@ private fun CallStatusIndicator(
     )
 
     val label = when {
+        isCallActive && isMicYielded -> stringResource(R.string.status_mic_yielded)
         isCallActive -> stringResource(R.string.status_active)
         !hasMicPermission -> stringResource(R.string.status_permission_needed)
         else -> stringResource(R.string.status_standby)
@@ -477,13 +493,21 @@ private fun CallStatusIndicator(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (isCallActive) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .alpha(pulseAlpha)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onBackground),
-            )
+            if (isMicYielded) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .border(1.5.dp, MaterialTheme.colorScheme.onBackground, CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .alpha(pulseAlpha)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onBackground),
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
         }
         Text(
@@ -495,6 +519,28 @@ private fun CallStatusIndicator(
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
             modifier = Modifier.testTag("call_status_label"),
+        )
+    }
+}
+
+@Composable
+private fun YieldedStatusBanner() {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .testTag("mic_yielded_banner"),
+    ) {
+        Text(
+            text = stringResource(R.string.yield_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

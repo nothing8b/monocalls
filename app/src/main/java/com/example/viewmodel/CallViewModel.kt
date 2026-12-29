@@ -1,48 +1,69 @@
 package com.example.viewmodel
 
 import android.app.Application
-import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.audio.AudioRouteController
 import com.example.audio.LocalAudioPlayer
-import com.example.audio.LocalAudioRecorder
-import com.example.data.AudioFormatSpec
 import com.example.data.AudioRoute
-import com.example.data.CallPhase
 import com.example.data.CallUiState
 import com.example.data.LastCallOutcome
 import com.example.data.RecordedCall
 import com.example.data.RetentionPolicy
-import com.example.data.formatBytes
-import com.example.data.formatDuration
+import com.example.service.CallForegroundService
+import com.example.service.CallSessionStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class CallViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val recorder = LocalAudioRecorder(application)
     private val routeController = AudioRouteController(application)
     private val audioPlayer = LocalAudioPlayer()
+    private val recordingsDir: File by lazy {
+        File(application.filesDir, "recordings").apply {
+            if (!exists()) mkdirs()
+        }
+    }
 
     private val _uiState = MutableStateFlow(CallUiState())
     val uiState: StateFlow<CallUiState> = _uiState.asStateFlow()
 
-    private var timerJob: Job? = null
-    private var waveformJob: Job? = null
-    private var callStartElapsedRealtime: Long = 0L
-
     init {
         refreshSavedRecordings()
+
+        viewModelScope.launch {
+            CallSessionStore.state.collect { session ->
+                _uiState.update { current ->
+                    current.copy(
+                        phase = session.phase,
+                        retentionPolicy = session.retentionPolicy,
+                        audioRoute = session.audioRoute,
+                        elapsedSeconds = session.elapsedSeconds,
+                        isMicYielded = session.isMicYielded,
+                        waveformSamples = session.waveformSamples,
+                        activeFormat = session.activeFormat,
+                        lastOutcome = session.lastOutcome,
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            CallSessionStore.state
+                .map { it.savedFilesVersion }
+                .distinctUntilChanged()
+                .collect { refreshSavedRecordings() }
+        }
     }
 
     fun updateMicPermission(granted: Boolean, permanentlyDenied: Boolean = false) {
@@ -55,12 +76,15 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setRetentionPolicy(policy: RetentionPolicy) {
-        _uiState.update { it.copy(retentionPolicy = policy) }
+        CallSessionStore.setRetentionPolicy(policy)
     }
 
     fun setAudioRoute(route: AudioRoute) {
-        _uiState.update { it.copy(audioRoute = route) }
-        if (_uiState.value.isCallActive || _uiState.value.playingRecordingId != null) {
+        CallSessionStore.setAudioRoute(route)
+        val app = getApplication<Application>()
+        if (_uiState.value.isCallActive) {
+            app.startService(CallForegroundService.createUpdateRouteIntent(app, route))
+        } else if (_uiState.value.playingRecordingId != null) {
             routeController.applyRoute(route)
         }
     }
@@ -82,83 +106,20 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         val current = _uiState.value
         if (current.isCallActive || !current.hasMicPermission) return
 
-        // Stop any active archive playback before grabbing the microphone
         stopPlayback()
-        routeController.enterCallAudioMode(current.audioRoute)
-
-        val result = recorder.startRecording()
-        if (result.isFailure) {
-            routeController.restoreDefaultAudioMode()
-            _uiState.update {
-                it.copy(
-                    phase = CallPhase.IDLE,
-                    lastOutcome = LastCallOutcome.Error(
-                        getApplication<Application>().getString(R.string.error_recorder_start),
-                    ),
-                )
-            }
-            return
-        }
-
-        val activeFormat = result.getOrDefault(AudioFormatSpec.AMR_NB)
-        callStartElapsedRealtime = SystemClock.elapsedRealtime()
-
-        _uiState.update {
-            it.copy(
-                phase = CallPhase.ACTIVE,
-                activeFormat = activeFormat,
-                elapsedSeconds = 0L,
-                waveformSamples = List(WAVEFORM_BAR_COUNT) { 0f },
-                lastOutcome = null,
-            )
-        }
-
-        startMeters()
+        val app = getApplication<Application>()
+        val intent = CallForegroundService.createStartIntent(
+            context = app,
+            route = current.audioRoute,
+            retention = current.retentionPolicy,
+        )
+        ContextCompat.startForegroundService(app, intent)
     }
 
     fun endCall() {
-        val current = _uiState.value
-        if (!current.isCallActive) return
-
-        stopMeters()
-        val finalElapsedSeconds = ((SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L)
-            .coerceAtLeast(current.elapsedSeconds)
-        val formattedDuration = formatDuration(finalElapsedSeconds)
-        val policy = current.retentionPolicy
-
-        val sessionResult = recorder.stopRecording()
-        routeController.restoreDefaultAudioMode()
-
-        val outcome: LastCallOutcome = when {
-            !sessionResult.succeeded || sessionResult.file == null -> {
-                sessionResult.file?.delete()
-                LastCallOutcome.Error(
-                    getApplication<Application>().getString(R.string.error_recorder_stop),
-                )
-            }
-            policy == RetentionPolicy.AUTO_DELETE -> {
-                sessionResult.file.delete()
-                LastCallOutcome.Deleted(durationFormatted = formattedDuration)
-            }
-            else -> {
-                LastCallOutcome.Saved(
-                    durationFormatted = formattedDuration,
-                    sizeFormatted = formatBytes(sessionResult.file.length()),
-                    fileName = sessionResult.file.name,
-                )
-            }
-        }
-
-        _uiState.update {
-            it.copy(
-                phase = CallPhase.IDLE,
-                elapsedSeconds = 0L,
-                waveformSamples = List(WAVEFORM_BAR_COUNT) { 0f },
-                lastOutcome = outcome,
-            )
-        }
-
-        refreshSavedRecordings()
+        if (!_uiState.value.isCallActive) return
+        val app = getApplication<Application>()
+        app.startService(CallForegroundService.createEndIntent(app))
     }
 
     fun togglePlayback(recording: RecordedCall) {
@@ -177,14 +138,10 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             },
             onError = {
                 routeController.restoreDefaultAudioMode()
-                _uiState.update {
-                    it.copy(
-                        playingRecordingId = null,
-                        lastOutcome = LastCallOutcome.Error(
-                            getApplication<Application>().getString(R.string.error_playback),
-                        ),
-                    )
-                }
+                _uiState.update { it.copy(playingRecordingId = null) }
+                CallSessionStore.postError(
+                    getApplication<Application>().getString(R.string.error_playback),
+                )
             },
         )
         if (started) {
@@ -216,7 +173,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteAllRecordings() {
         stopPlayback()
         viewModelScope.launch(Dispatchers.IO) {
-            recorder.getRecordingsDirectory().listFiles()?.forEach { file ->
+            recordingsDir.listFiles()?.forEach { file ->
                 if (file.isFile) file.delete()
             }
             refreshSavedRecordings()
@@ -226,9 +183,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshSavedRecordings() {
         viewModelScope.launch {
             val items = withContext(Dispatchers.IO) {
-                val dir = recorder.getRecordingsDirectory()
-                val files = dir.listFiles().orEmpty()
-                files
+                recordingsDir.listFiles().orEmpty()
                     .filter { it.isFile && (it.extension == "3gp" || it.extension == "m4a") }
                     .sortedByDescending { it.lastModified() }
                     .map { file ->
@@ -246,50 +201,13 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun startMeters() {
-        stopMeters()
-
-        timerJob = viewModelScope.launch {
-            while (isActive) {
-                val elapsed = (SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L
-                _uiState.update { it.copy(elapsedSeconds = elapsed) }
-                delay(250L)
-            }
-        }
-
-        waveformJob = viewModelScope.launch {
-            val buffer = ArrayDeque<Float>(WAVEFORM_BAR_COUNT)
-            repeat(WAVEFORM_BAR_COUNT) { buffer.addLast(0f) }
-
-            while (isActive) {
-                val sample = recorder.sampleAmplitudeNormalized()
-                if (buffer.size >= WAVEFORM_BAR_COUNT) {
-                    buffer.removeFirst()
-                }
-                buffer.addLast(sample)
-                _uiState.update { it.copy(waveformSamples = buffer.toList()) }
-                delay(WAVEFORM_INTERVAL_MS)
-            }
-        }
-    }
-
-    private fun stopMeters() {
-        timerJob?.cancel()
-        timerJob = null
-        waveformJob?.cancel()
-        waveformJob = null
-    }
-
     override fun onCleared() {
-        stopMeters()
+        // Do NOT stop CallForegroundService here so the simulated call stays alive
+        // across configuration changes or while using Wispr Flow in another app.
         audioPlayer.release()
-        recorder.release()
-        routeController.restoreDefaultAudioMode()
+        if (!_uiState.value.isCallActive) {
+            routeController.restoreDefaultAudioMode()
+        }
         super.onCleared()
-    }
-
-    private companion object {
-        const val WAVEFORM_BAR_COUNT = 28
-        const val WAVEFORM_INTERVAL_MS = 65L
     }
 }
