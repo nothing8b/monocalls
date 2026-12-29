@@ -49,4 +49,13 @@
     <string name="notif_text_comm">Speakerphone override · %1$s</string>
     <string name="notif_action_end">STOP</string>
     <string name="error_service_start">Unable to start call service.</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">MonoCall</string>
+    <string name="tile_subtitle_off">OFF</string>
+    <string name="tile_subtitle_on_speaker">ON · SPKR</string>
+    <string name="tile_subtitle_on_standard">ON · STD</string>
+    <string name="tile_subtitle_on_earpiece">ON · EAR</string>
+    <string name="action_add_tile">ADD TILE</string>
+    <string name="cd_add_tile">Add MonoCall toggle tile to Quick Settings panel</string>
 </resources>

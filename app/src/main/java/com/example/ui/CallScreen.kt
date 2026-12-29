@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.rounded.Call
@@ -51,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -62,6 +65,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +92,7 @@ fun CallScreen(
     onSelectAudioRoute: (AudioRoute) -> Unit,
     onCallButtonClick: () -> Unit,
     onToggleTheme: () -> Unit,
+    onAddQuickTile: (() -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
 
@@ -156,6 +161,7 @@ fun CallScreen(
                     TopStatusHeader(
                         isCallActive = uiState.isCallActive,
                         onToggleTheme = onToggleTheme,
+                        onAddQuickTile = onAddQuickTile,
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -348,8 +354,10 @@ private fun DiagnosticRow(
 private fun TopStatusHeader(
     isCallActive: Boolean,
     onToggleTheme: () -> Unit,
+    onAddQuickTile: (() -> Unit)?,
 ) {
     val themeCd = stringResource(R.string.cd_toggle_theme)
+    val addTileCd = stringResource(R.string.cd_add_tile)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -384,16 +392,48 @@ private fun TopStatusHeader(
             )
         }
 
-        IconButton(
-            onClick = onToggleTheme,
-            modifier = Modifier.testTag("toggle_theme_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Contrast,
-                contentDescription = themeCd,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(20.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onAddQuickTile != null) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .testTag("add_quick_tile_button")
+                        .semantics { contentDescription = addTileCd }
+                        .clickable(role = Role.Button, onClick = onAddQuickTile)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.DashboardCustomize,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_add_tile),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleTheme,
+                modifier = Modifier.testTag("toggle_theme_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Contrast,
+                    contentDescription = themeCd,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

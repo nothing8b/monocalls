@@ -23,6 +23,7 @@ import com.example.data.CallPhase
 import com.example.data.LastCallOutcome
 import com.example.data.formatDuration
 import com.example.telecom.TelecomCallBridge
+import com.example.tile.MonoCallTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -115,6 +116,7 @@ class CallForegroundService : Service() {
                         applyOverrideState(mode, CallSessionStore.state.value.audioRoute)
                         refreshNotificationIfNeeded(force = true)
                     }
+                    MonoCallTileService.requestUpdate(this)
                 }
             }
             ACTION_UPDATE_ROUTE -> {
@@ -127,6 +129,7 @@ class CallForegroundService : Service() {
                         routeController.applyRoute(route)
                         silentVoiceStream.updatePreferredDevice(routeController.findTargetOutputDevice(route))
                     }
+                    MonoCallTileService.requestUpdate(this)
                 }
             }
             ACTION_END_CALL -> {
@@ -179,6 +182,7 @@ class CallForegroundService : Service() {
                 lastOutcome = null,
             )
         }
+        MonoCallTileService.requestUpdate(this)
 
         startTimer()
     }
@@ -225,6 +229,7 @@ class CallForegroundService : Service() {
                 lastOutcome = LastCallOutcome.Ended(durationFormatted = formattedDuration),
             )
         }
+        MonoCallTileService.requestUpdate(this)
 
         stopForegroundAndSelf()
     }

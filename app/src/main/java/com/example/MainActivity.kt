@@ -1,8 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.tile.MonoCallTileService
 import com.example.ui.CallScreen
 import com.example.ui.theme.MonoCallTheme
 import com.example.viewmodel.CallViewModel
@@ -78,8 +82,28 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onToggleTheme = callViewModel::toggleTheme,
+                    onAddQuickTile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        { requestAddQuickSettingsTile() }
+                    } else {
+                        null
+                    },
                 )
             }
+        }
+    }
+
+    private fun requestAddQuickSettingsTile() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            val statusBarManager = getSystemService(StatusBarManager::class.java) ?: return
+            statusBarManager.requestAddTileService(
+                ComponentName(this, MonoCallTileService::class.java),
+                getString(R.string.tile_label),
+                Icon.createWithResource(this, R.drawable.ic_stat_monocall),
+                mainExecutor,
+            ) { _ -> }
+        } catch (_: RuntimeException) {
+            // Ignore if system refuses prompt
         }
     }
 }
