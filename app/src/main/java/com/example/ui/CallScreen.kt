@@ -36,15 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DashboardCustomize
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.PhoneInTalk
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -105,14 +98,14 @@ fun CallScreen(
         SegmentOption(
             value = AudioModeOption.STANDARD,
             label = stringResource(R.string.mode_standard),
-            icon = Icons.Outlined.CheckCircle,
+            icon = ImageVector.vectorResource(R.drawable.ic_check_circle),
             contentDescription = stringResource(R.string.cd_mode_standard),
             testTag = "mode_standard_toggle",
         ),
         SegmentOption(
             value = AudioModeOption.COMMUNICATION,
             label = stringResource(R.string.mode_comm),
-            icon = Icons.Outlined.PhoneInTalk,
+            icon = ImageVector.vectorResource(R.drawable.ic_phone_in_talk),
             contentDescription = stringResource(R.string.cd_mode_comm),
             testTag = "mode_comm_toggle",
         ),
@@ -122,14 +115,14 @@ fun CallScreen(
         SegmentOption(
             value = AudioRoute.EARPIECE,
             label = stringResource(R.string.route_earpiece),
-            icon = Icons.Outlined.Headphones,
+            icon = ImageVector.vectorResource(R.drawable.ic_headphones),
             contentDescription = stringResource(R.string.cd_route_earpiece),
             testTag = "route_earpiece_toggle",
         ),
         SegmentOption(
             value = AudioRoute.SPEAKER,
             label = stringResource(R.string.route_speaker),
-            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            icon = ImageVector.vectorResource(R.drawable.ic_volume_up),
             contentDescription = stringResource(R.string.cd_route_speaker),
             testTag = "route_speaker_toggle",
         ),
@@ -447,7 +440,7 @@ private fun TopStatusHeader(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Outlined.DashboardCustomize,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_dashboard_customize),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(15.dp),
@@ -468,7 +461,7 @@ private fun TopStatusHeader(
                 modifier = Modifier.testTag("toggle_theme_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Contrast,
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_contrast),
                     contentDescription = themeCd,
                     tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(20.dp),
@@ -1002,7 +995,9 @@ private fun PrimaryCallButton(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(
-                        imageVector = if (active) Icons.Rounded.CallEnd else Icons.Rounded.Call,
+                        imageVector = ImageVector.vectorResource(
+                            if (active) R.drawable.ic_call_end else R.drawable.ic_call,
+                        ),
                         contentDescription = null,
                         modifier = Modifier.size(22.dp),
                     )
