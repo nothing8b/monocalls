@@ -15,7 +15,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,28 +37,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -71,7 +62,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -80,57 +70,40 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
 import com.example.data.CallPhase
 import com.example.data.CallUiState
 import com.example.data.LastCallOutcome
-import com.example.data.RecordedCall
-import com.example.data.RetentionPolicy
+import com.example.ui.components.CarrierWaveIndicator
 import com.example.ui.components.MonochromeSegmentedToggle
-import com.example.ui.components.RecordingsBottomSheet
 import com.example.ui.components.SegmentOption
-import com.example.ui.components.WaveformVisualizer
 import com.example.ui.theme.MonoCallTheme
 
 @Composable
 fun CallScreen(
     uiState: CallUiState,
-    onSelectRetentionPolicy: (RetentionPolicy) -> Unit,
+    onSelectAudioMode: (AudioModeOption) -> Unit,
     onSelectAudioRoute: (AudioRoute) -> Unit,
     onCallButtonClick: () -> Unit,
-    onRequestMicPermission: () -> Unit,
-    onToggleMicRelease: () -> Unit = {},
-    onOpenAppSettings: () -> Unit,
-    onToggleArchive: (Boolean) -> Unit,
     onToggleTheme: () -> Unit,
-    onTogglePlayback: (RecordedCall) -> Unit,
-    onDeleteRecording: (RecordedCall) -> Unit,
-    onDeleteAllRecordings: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
 
-    val retentionOptions = listOf(
+    val audioModeOptions = listOf(
         SegmentOption(
-            value = RetentionPolicy.KEEP,
-            label = stringResource(R.string.retention_keep),
-            icon = if (uiState.retentionPolicy == RetentionPolicy.KEEP) {
-                Icons.Rounded.Bookmark
-            } else {
-                Icons.Outlined.BookmarkBorder
-            },
-            contentDescription = stringResource(R.string.cd_retention_keep),
-            testTag = "retention_keep_toggle",
+            value = AudioModeOption.STANDARD,
+            label = stringResource(R.string.mode_standard),
+            icon = Icons.Outlined.CheckCircle,
+            contentDescription = stringResource(R.string.cd_mode_standard),
+            testTag = "mode_standard_toggle",
         ),
         SegmentOption(
-            value = RetentionPolicy.AUTO_DELETE,
-            label = stringResource(R.string.retention_auto_delete),
-            icon = if (uiState.retentionPolicy == RetentionPolicy.AUTO_DELETE) {
-                Icons.Rounded.Delete
-            } else {
-                Icons.Outlined.DeleteOutline
-            },
-            contentDescription = stringResource(R.string.cd_retention_delete),
-            testTag = "retention_delete_toggle",
+            value = AudioModeOption.COMMUNICATION,
+            label = stringResource(R.string.mode_comm),
+            icon = Icons.Outlined.PhoneInTalk,
+            contentDescription = stringResource(R.string.cd_mode_comm),
+            testTag = "mode_comm_toggle",
         ),
     )
 
@@ -174,40 +147,38 @@ fun CallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top cluster: status bar + retention toggle
+                // Top cluster: status header + CALL MODE toggle
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TopStatusHeader(
                         isCallActive = uiState.isCallActive,
-                        savedCount = uiState.savedRecordings.size,
-                        onOpenArchive = { onToggleArchive(true) },
                         onToggleTheme = onToggleTheme,
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     SectionHeaderRow(
-                        label = stringResource(R.string.retention_label),
-                        value = if (uiState.retentionPolicy == RetentionPolicy.KEEP) {
-                            stringResource(R.string.retention_keep_full)
+                        label = stringResource(R.string.mode_label),
+                        value = if (uiState.audioMode == AudioModeOption.COMMUNICATION) {
+                            stringResource(R.string.mode_comm_full)
                         } else {
-                            stringResource(R.string.retention_auto_delete_full)
+                            stringResource(R.string.mode_standard_full)
                         },
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     MonochromeSegmentedToggle(
-                        options = retentionOptions,
-                        selectedValue = uiState.retentionPolicy,
+                        options = audioModeOptions,
+                        selectedValue = uiState.audioMode,
                         onSelect = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectRetentionPolicy(it)
+                            onSelectAudioMode(it)
                         },
                     )
                 }
 
-                // 3. Center Stage: Status, Timer, Waveform, Spec, Outcome/Permission
+                // Center Stage: Status, Timer, Carrier Wave, Mode note, Outcome
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -215,11 +186,7 @@ fun CallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CallStatusIndicator(
-                        isCallActive = uiState.isCallActive,
-                        isMicYielded = uiState.isMicYielded,
-                        hasMicPermission = uiState.hasMicPermission,
-                    )
+                    CallStatusIndicator(isCallActive = uiState.isCallActive)
 
                     Spacer(modifier = Modifier.height(18.dp))
 
@@ -234,65 +201,38 @@ fun CallScreen(
                     Spacer(modifier = Modifier.height(28.dp))
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    WaveformVisualizer(
-                        samples = uiState.waveformSamples,
-                        isActive = uiState.isCallActive && !uiState.isMicYielded,
-                        modifier = Modifier.padding(vertical = 10.dp),
+                    CarrierWaveIndicator(
+                        isActive = uiState.isCallActive,
+                        modifier = Modifier.padding(vertical = 12.dp),
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = if (uiState.isCallActive) {
-                            "${uiState.activeFormat.label} · ${stringResource(R.string.mode_badge_comm)}"
-                        } else {
-                            uiState.activeFormat.label
-                        },
+                        text = stringResource(R.string.spec_no_mic),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    // One-tap manual release/resume control (for floating overlays like Wispr Flow)
-                    AnimatedVisibility(
-                        visible = uiState.isCallActive,
-                        enter = fadeIn() + slideInVertically { it / 3 },
-                        exit = fadeOut(),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            MicReleaseChip(
-                                isReleased = uiState.isMicYielded,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleMicRelease()
-                                },
-                            )
-                            if (uiState.isMicYielded) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                YieldedStatusBanner()
-                            }
-                        }
-                    }
+                    Text(
+                        text = if (uiState.audioMode == AudioModeOption.COMMUNICATION) {
+                            stringResource(R.string.spec_comm_note)
+                        } else {
+                            stringResource(R.string.spec_standard_note)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                    )
 
-                    // Permission notice (inline, minimal, only when mic permission missing)
-                    AnimatedVisibility(
-                        visible = !uiState.hasMicPermission && !uiState.isCallActive,
-                        enter = fadeIn() + slideInVertically { it / 3 },
-                        exit = fadeOut(),
-                    ) {
-                        PermissionBanner(
-                            permanentlyDenied = uiState.permissionPermanentlyDenied,
-                            onGrantClick = onRequestMicPermission,
-                            onSettingsClick = onOpenAppSettings,
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                    // Last call outcome chip (saved / deleted / error)
                     AnimatedVisibility(
-                        visible = uiState.hasMicPermission && !uiState.isCallActive && uiState.lastOutcome != null,
+                        visible = !uiState.isCallActive && uiState.lastOutcome != null,
                         enter = fadeIn() + slideInVertically { it / 3 },
                         exit = fadeOut() + slideOutVertically { it / 3 },
                     ) {
@@ -302,7 +242,7 @@ fun CallScreen(
                     }
                 }
 
-                // 4. Bottom Controls: Audio Route & Large Call Button
+                // Bottom Controls: Audio Route & Large Call Button
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -340,29 +280,13 @@ fun CallScreen(
             }
         }
     }
-
-    if (uiState.isArchiveVisible) {
-        RecordingsBottomSheet(
-            recordings = uiState.savedRecordings,
-            totalBytes = uiState.totalSavedBytes,
-            playingRecordingId = uiState.playingRecordingId,
-            isCallActive = uiState.isCallActive,
-            onDismiss = { onToggleArchive(false) },
-            onTogglePlay = onTogglePlayback,
-            onDelete = onDeleteRecording,
-            onDeleteAll = onDeleteAllRecordings,
-        )
-    }
 }
 
 @Composable
 private fun TopStatusHeader(
     isCallActive: Boolean,
-    savedCount: Int,
-    onOpenArchive: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
-    val archiveCd = stringResource(R.string.cd_open_archive)
     val themeCd = stringResource(R.string.cd_toggle_theme)
 
     Row(
@@ -398,54 +322,16 @@ private fun TopStatusHeader(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(
-                        width = 1.dp,
-                        color = if (savedCount > 0) {
-                            MaterialTheme.colorScheme.outline
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                    .testTag("open_archive_button")
-                    .semantics { contentDescription = archiveCd }
-                    .clickable(role = Role.Button, onClick = onOpenArchive)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.recordings_button_count, savedCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier.testTag("toggle_theme_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Contrast,
-                    contentDescription = themeCd,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+        IconButton(
+            onClick = onToggleTheme,
+            modifier = Modifier.testTag("toggle_theme_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Contrast,
+                contentDescription = themeCd,
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -479,12 +365,8 @@ private fun SectionHeaderRow(
 }
 
 @Composable
-private fun CallStatusIndicator(
-    isCallActive: Boolean,
-    isMicYielded: Boolean,
-    hasMicPermission: Boolean,
-) {
-    val pulseTransition = rememberInfiniteTransition(label = "rec_dot_pulse")
+private fun CallStatusIndicator(isCallActive: Boolean) {
+    val pulseTransition = rememberInfiniteTransition(label = "active_dot_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
@@ -492,40 +374,27 @@ private fun CallStatusIndicator(
             animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "rec_dot_alpha",
+        label = "active_dot_alpha",
     )
-
-    val label = when {
-        isCallActive && isMicYielded -> stringResource(R.string.status_mic_yielded)
-        isCallActive -> stringResource(R.string.status_active)
-        !hasMicPermission -> stringResource(R.string.status_permission_needed)
-        else -> stringResource(R.string.status_standby)
-    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (isCallActive) {
-            if (isMicYielded) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .border(1.5.dp, MaterialTheme.colorScheme.onBackground, CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .alpha(pulseAlpha)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onBackground),
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .alpha(pulseAlpha)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onBackground),
+            )
             Spacer(modifier = Modifier.width(8.dp))
         }
         Text(
-            text = label,
+            text = stringResource(
+                if (isCallActive) R.string.status_active else R.string.status_standby,
+            ),
             style = MaterialTheme.typography.labelMedium,
             color = if (isCallActive) {
                 MaterialTheme.colorScheme.onBackground
@@ -538,124 +407,21 @@ private fun CallStatusIndicator(
 }
 
 @Composable
-private fun MicReleaseChip(
-    isReleased: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    val cdText = stringResource(R.string.cd_toggle_mic_release)
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(shape)
-            .background(
-                if (isReleased) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-            )
-            .border(
-                width = 1.dp,
-                color = if (isReleased) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outline
-                },
-                shape = shape,
-            )
-            .testTag("toggle_mic_release_button")
-            .semantics { contentDescription = cdText }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val contentColor = if (isReleased) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onBackground
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = if (isReleased) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(
-                    if (isReleased) R.string.action_resume_mic else R.string.action_release_mic,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun YieldedStatusBanner() {
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(horizontal = 14.dp, vertical = 9.dp)
-            .testTag("mic_yielded_banner"),
-    ) {
-        Text(
-            text = stringResource(R.string.yield_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
 private fun OutcomeBadge(outcome: LastCallOutcome) {
     val text = when (outcome) {
-        is LastCallOutcome.Saved -> stringResource(
-            R.string.last_outcome_saved,
-            outcome.durationFormatted,
-            outcome.sizeFormatted,
-        )
-        is LastCallOutcome.Deleted -> stringResource(
-            R.string.last_outcome_deleted,
+        is LastCallOutcome.Ended -> stringResource(
+            R.string.last_outcome_ended,
             outcome.durationFormatted,
         )
         is LastCallOutcome.Error -> outcome.message
     }
 
-    val isSaved = outcome is LastCallOutcome.Saved
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(
-                if (isSaved) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-            )
-            .border(
-                width = 1.dp,
-                color = if (isSaved) {
-                    MaterialTheme.colorScheme.outline
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-                shape = shape,
-            )
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .testTag("last_outcome_badge"),
     ) {
@@ -667,74 +433,6 @@ private fun OutcomeBadge(outcome: LastCallOutcome) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun PermissionBanner(
-    permanentlyDenied: Boolean,
-    onGrantClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.MicOff,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(
-                if (permanentlyDenied) {
-                    R.string.permission_denied_permanently
-                } else {
-                    R.string.permission_rationale
-                },
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = if (permanentlyDenied) onSettingsClick else onGrantClick,
-            shape = RoundedCornerShape(10.dp),
-            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                brush = SolidColor(MaterialTheme.colorScheme.primary),
-            ),
-            modifier = Modifier.testTag("grant_permission_button"),
-        ) {
-            if (permanentlyDenied) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Text(
-                text = stringResource(
-                    if (permanentlyDenied) {
-                        R.string.permission_settings_button
-                    } else {
-                        R.string.permission_grant_button
-                    },
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
     }
 }
 
@@ -841,48 +539,33 @@ private fun CallScreenIdlePreview() {
         CallScreen(
             uiState = CallUiState(
                 phase = CallPhase.IDLE,
-                retentionPolicy = RetentionPolicy.AUTO_DELETE,
+                audioMode = AudioModeOption.STANDARD,
                 audioRoute = AudioRoute.EARPIECE,
-                hasMicPermission = true,
-                lastOutcome = LastCallOutcome.Deleted("00:12"),
+                lastOutcome = LastCallOutcome.Ended("01:24"),
             ),
-            onSelectRetentionPolicy = {},
+            onSelectAudioMode = {},
             onSelectAudioRoute = {},
             onCallButtonClick = {},
-            onRequestMicPermission = {},
-            onOpenAppSettings = {},
-            onToggleArchive = {},
             onToggleTheme = {},
-            onTogglePlayback = {},
-            onDeleteRecording = {},
-            onDeleteAllRecordings = {},
         )
     }
 }
 
 @Preview(showBackground = true)
 @Composable
-private fun CallScreenActiveLightPreview() {
+private fun CallScreenActivePreview() {
     MonoCallTheme(darkTheme = false) {
         CallScreen(
             uiState = CallUiState(
                 phase = CallPhase.ACTIVE,
-                retentionPolicy = RetentionPolicy.KEEP,
+                audioMode = AudioModeOption.COMMUNICATION,
                 audioRoute = AudioRoute.SPEAKER,
                 elapsedSeconds = 83L,
-                waveformSamples = List(28) { idx -> ((idx * 17) % 10) / 10f },
-                hasMicPermission = true,
             ),
-            onSelectRetentionPolicy = {},
+            onSelectAudioMode = {},
             onSelectAudioRoute = {},
             onCallButtonClick = {},
-            onRequestMicPermission = {},
-            onOpenAppSettings = {},
-            onToggleArchive = {},
             onToggleTheme = {},
-            onTogglePlayback = {},
-            onDeleteRecording = {},
-            onDeleteAllRecordings = {},
         )
     }
 }
