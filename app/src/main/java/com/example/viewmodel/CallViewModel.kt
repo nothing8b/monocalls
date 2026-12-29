@@ -59,6 +59,18 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            MonoCallAccessibilityService.telemetry.collect { telemetry ->
+                _uiState.update {
+                    it.copy(
+                        isAutoServiceConnected = telemetry.isServiceConnected,
+                        isKeyboardDetected = telemetry.isKeyboardVisible,
+                        observedWindowCount = telemetry.windowCount,
+                    )
+                }
+            }
+        }
+
         // Stream live AudioManager telemetry & elapsed time for auto-keyboard sessions.
         viewModelScope.launch {
             while (isActive) {

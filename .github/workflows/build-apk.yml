@@ -21,9 +21,11 @@ jobs:
 
       - name: Prepare debug keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -s debug.keystore.base64 ]; then
+            echo "Using committed debug.keystore.base64 (consistent signing key)."
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           else
+            echo "::warning::debug.keystore.base64 not found! Generating a new keystore (updates will require uninstalling previous APK)."
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
@@ -31,7 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

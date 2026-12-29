@@ -240,6 +240,10 @@ fun CallScreen(
 
                     AutoKeyboardPanel(
                         isEnabled = uiState.isAutoKeyboardEnabled,
+                        isServiceConnected = uiState.isAutoServiceConnected,
+                        isKeyboardDetected = uiState.isKeyboardDetected,
+                        observedWindowCount = uiState.observedWindowCount,
+                        isStandardMode = uiState.audioMode == AudioModeOption.STANDARD,
                         delaySeconds = uiState.autoStopDelaySeconds,
                         onOpenSettings = onOpenAccessibilitySettings,
                         onSelectDelay = {
@@ -486,12 +490,27 @@ private fun SectionHeaderRow(
 @Composable
 private fun AutoKeyboardPanel(
     isEnabled: Boolean,
+    isServiceConnected: Boolean,
+    isKeyboardDetected: Boolean,
+    observedWindowCount: Int,
+    isStandardMode: Boolean,
     delaySeconds: Int,
     onOpenSettings: () -> Unit,
     onSelectDelay: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val openCd = stringResource(R.string.cd_open_a11y_settings)
+    val diagText = when {
+        !isEnabled -> null
+        !isServiceConnected -> stringResource(R.string.auto_kb_diag_waiting)
+        isStandardMode -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_std)}"
+        else -> {
+            val kbState = stringResource(
+                if (isKeyboardDetected) R.string.auto_kb_diag_open else R.string.auto_kb_diag_closed,
+            )
+            "${stringResource(R.string.auto_kb_diag_bound)} · $kbState · WIN $observedWindowCount"
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -517,7 +536,7 @@ private fun AutoKeyboardPanel(
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isEnabled) {
+                            if (isEnabled && isServiceConnected) {
                                 MaterialTheme.colorScheme.onBackground
                             } else {
                                 MaterialTheme.colorScheme.outline
@@ -525,21 +544,33 @@ private fun AutoKeyboardPanel(
                         ),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "${stringResource(R.string.auto_kb_label)} · ${
-                        stringResource(
-                            if (isEnabled) R.string.auto_kb_enabled else R.string.auto_kb_disabled,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${stringResource(R.string.auto_kb_label)} · ${
+                            stringResource(
+                                if (isEnabled) R.string.auto_kb_enabled else R.string.auto_kb_disabled,
+                            )
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isEnabled) {
+                            MaterialTheme.colorScheme.onBackground
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (diagText != null) {
+                        Text(
+                            text = diagText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("auto_kb_diag_text"),
                         )
-                    }",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isEnabled) {
-                        MaterialTheme.colorScheme.onBackground
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    }
+                }
             }
 
             Box(
