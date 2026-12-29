@@ -43,6 +43,7 @@ data class CallSessionSnapshot(
     val elapsedSeconds: Long = 0L,
     val isSilentStreamActive: Boolean = false,
     val isAutoKeyboardActive: Boolean = false,
+    val isAutoMicActive: Boolean = false,
     val lastOutcome: LastCallOutcome? = null,
 )
 

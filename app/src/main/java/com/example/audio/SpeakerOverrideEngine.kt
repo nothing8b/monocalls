@@ -15,6 +15,7 @@ enum class OverrideOwner {
     NONE,
     MANUAL,
     AUTO_KEYBOARD,
+    AUTO_MIC,
 }
 
 /**
@@ -56,7 +57,7 @@ object SpeakerOverrideEngine {
         val appContext = context.applicationContext
         val controller = ensureRouteController(appContext)
 
-        if (currentOwner == OverrideOwner.MANUAL && owner == OverrideOwner.AUTO_KEYBOARD) {
+        if (currentOwner == OverrideOwner.MANUAL && owner != OverrideOwner.MANUAL) {
             return
         }
 
@@ -76,6 +77,7 @@ object SpeakerOverrideEngine {
                 elapsedSeconds = if (wasInactive) 0L else it.elapsedSeconds,
                 isSilentStreamActive = silentVoiceStream.isPlaying,
                 isAutoKeyboardActive = (currentOwner == OverrideOwner.AUTO_KEYBOARD),
+                isAutoMicActive = (currentOwner == OverrideOwner.AUTO_MIC),
                 lastOutcome = null,
             )
         }
@@ -117,8 +119,8 @@ object SpeakerOverrideEngine {
     @Synchronized
     fun stop(context: Context, requestingOwner: OverrideOwner? = null) {
         if (currentOwner == OverrideOwner.NONE) return
-        // Do not let an auto-keyboard close stop a manually started session.
-        if (requestingOwner == OverrideOwner.AUTO_KEYBOARD && currentOwner == OverrideOwner.MANUAL) {
+        // Do not let an auto trigger stop a manual session or a different trigger owner.
+        if (requestingOwner != null && requestingOwner != currentOwner) {
             return
         }
 
@@ -140,6 +142,7 @@ object SpeakerOverrideEngine {
                 elapsedSeconds = 0L,
                 isSilentStreamActive = false,
                 isAutoKeyboardActive = false,
+                isAutoMicActive = false,
                 lastOutcome = LastCallOutcome.Ended(formatDuration(finalElapsedSeconds)),
             )
         }

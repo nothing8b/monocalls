@@ -61,14 +61,30 @@
     <string name="tile_subtitle_auto_speaker">AUTO · SPKR</string>
     <string name="tile_subtitle_auto_earpiece">AUTO · EAR</string>
     <string name="tile_subtitle_auto_standard">AUTO · STD</string>
+    <string name="tile_subtitle_mic_on">MIC ON</string>
+    <string name="tile_subtitle_mic_off">MIC OFF</string>
+    <string name="tile_subtitle_mic_speaker">MIC · SPKR</string>
+    <string name="tile_subtitle_mic_earpiece">MIC · EAR</string>
+    <string name="tile_subtitle_mic_standard">MIC · STD</string>
     <string name="tile_subtitle_setup">SET UP</string>
     <string name="action_add_tile">ADD TILE</string>
-    <string name="cd_add_tile">Add MonoCall Auto-Keyboard toggle tile to Quick Settings panel</string>
+    <string name="cd_add_tile">Add MonoCall Auto-Trigger toggle tile to Quick Settings panel</string>
 
-    <!-- Auto-Keyboard Accessibility -->
+    <!-- Mic-Only Watcher Notification -->
+    <string name="mic_notif_channel_name">Mic Trigger Watcher</string>
+    <string name="mic_notif_channel_desc">Listens for active mic recordings to switch speakerphone automatically</string>
+    <string name="mic_notif_title">MonoCall Mic Trigger</string>
+    <string name="mic_notif_text_listening">Listening for mic activity · Tap Pause to stop</string>
+    <string name="mic_notif_text_active">Mic detected · Speakerphone override active</string>
+
+    <!-- Auto-Trigger Panel -->
     <string name="a11y_service_label">MonoCall Auto-Keyboard</string>
     <string name="a11y_service_description">Detects when the on-screen keyboard window opens or closes to automatically toggle speakerphone routing. Android requires window access permission to list active windows, but MonoCall never reads screen text or microphone audio.</string>
-    <string name="auto_kb_label">AUTO-KEYBOARD</string>
+    <string name="auto_kb_label">AUTO-TRIGGER</string>
+    <string name="auto_mode_keyboard">KEYBOARD</string>
+    <string name="auto_mode_mic">MIC ONLY</string>
+    <string name="cd_trigger_keyboard">Trigger override when keyboard opens</string>
+    <string name="cd_trigger_mic">Trigger override only when mic recording starts (no Accessibility needed)</string>
     <string name="auto_kb_enabled">ON</string>
     <string name="auto_kb_paused">PAUSED</string>
     <string name="auto_kb_disabled">OFF</string>
@@ -84,10 +100,16 @@
     <string name="auto_kb_diag_closed">KB CLOSED</string>
     <string name="auto_kb_diag_mic_hold">MIC HOLD</string>
     <string name="auto_kb_diag_mic_tag">MIC</string>
+    <string name="auto_kb_diag_mic_watching">WATCHING</string>
+    <string name="auto_kb_diag_mic_idle">IDLE</string>
+    <string name="auto_kb_diag_mic_active">REC ACTIVE</string>
+    <string name="auto_kb_diag_mic_call_skip">CALL SKIP</string>
+    <string name="auto_kb_diag_mic_stopped">WATCHER OFF</string>
     <string name="auto_kb_diag_std">PAUSED (STD)</string>
     <string name="cd_open_a11y_settings">Open Accessibility settings to toggle MonoCall Auto-Keyboard</string>
-    <string name="cd_toggle_auto_kb">Pause or resume automatic keyboard detection</string>
-    <string name="cd_delay_option">Stop delay %1$d seconds after keyboard closes</string>
+    <string name="cd_toggle_auto_kb">Pause or resume automatic trigger</string>
+    <string name="cd_delay_option">Stop delay %1$d seconds after trigger ends</string>
     <string name="status_auto_active">AUTO · ACTIVE</string>
     <string name="status_auto_mic_hold">AUTO · MIC HOLD</string>
+    <string name="status_auto_mic_active">AUTO · MIC ACTIVE</string>
 </resources>

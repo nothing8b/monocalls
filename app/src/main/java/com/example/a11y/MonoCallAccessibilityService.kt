@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.example.audio.OverrideOwner
 import com.example.audio.SpeakerOverrideEngine
 import com.example.data.AudioModeOption
+import com.example.data.AutoTriggerMode
 import com.example.service.CallSessionStore
 import com.example.tile.MonoCallTileService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,7 @@ class MonoCallAccessibilityService : AccessibilityService() {
     private var lastWindowCount: Int = 0
 
     private val delayedStopRunnable = Runnable {
-        if (!isDetectionEnabled(this)) {
+        if (!isKeyboardModeActive()) {
             stopAutoOverride()
             return@Runnable
         }
@@ -80,7 +81,7 @@ class MonoCallAccessibilityService : AccessibilityService() {
 
     private val reinforceRouteRunnable = object : Runnable {
         override fun run() {
-            if (!isDetectionEnabled(this@MonoCallAccessibilityService) || !isAutoOverrideActive()) {
+            if (!isKeyboardModeActive() || !isAutoOverrideActive()) {
                 return
             }
             val liveRecording = readExternalRecordingActive()
@@ -108,15 +109,18 @@ class MonoCallAccessibilityService : AccessibilityService() {
         }
         registerRecordingMonitor()
         _detectionEnabled.value = isDetectionEnabled(this)
+        _triggerMode.value = getTriggerMode(this)
         isExternalRecordingActive = readExternalRecordingActive()
         publishTelemetry()
         MonoCallTileService.requestUpdate(this)
-        checkKeyboardState()
-        scheduleRechecks()
+        if (isKeyboardModeActive()) {
+            checkKeyboardState()
+            scheduleRechecks()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!isDetectionEnabled(this)) return
+        if (!isKeyboardModeActive()) return
         checkKeyboardState()
         // Re-check after IME open/close animations settle so snapshots aren't stale.
         scheduleRechecks()
@@ -178,13 +182,17 @@ class MonoCallAccessibilityService : AccessibilityService() {
         return SpeakerOverrideEngine.currentOwner == OverrideOwner.AUTO_KEYBOARD
     }
 
+    private fun isKeyboardModeActive(): Boolean {
+        return isDetectionEnabled(this) && getTriggerMode(this) == AutoTriggerMode.KEYBOARD
+    }
+
     private fun handleDetectionToggled(enabled: Boolean) {
         handler.removeCallbacks(delayedStopRunnable)
         handler.removeCallbacks(delayedRecheckRunnable)
         handler.removeCallbacks(lateRecheckRunnable)
         handler.removeCallbacks(reinforceRouteRunnable)
 
-        if (enabled) {
+        if (enabled && getTriggerMode(this) == AutoTriggerMode.KEYBOARD) {
             // Force a fresh evaluation so an already-open keyboard engages right away.
             isKeyboardVisible = false
             isExternalRecordingActive = readExternalRecordingActive()
@@ -198,7 +206,7 @@ class MonoCallAccessibilityService : AccessibilityService() {
     }
 
     private fun handleHoldStateChanged() {
-        if (!isDetectionEnabled(this)) {
+        if (!isKeyboardModeActive()) {
             publishTelemetry()
             return
         }
@@ -247,7 +255,7 @@ class MonoCallAccessibilityService : AccessibilityService() {
     }
 
     private fun checkKeyboardState() {
-        if (!isDetectionEnabled(this)) return
+        if (!isKeyboardModeActive()) return
 
         val snapshotWindows = readWindowsSafely()
         lastWindowCount = snapshotWindows.size
@@ -341,6 +349,7 @@ class MonoCallAccessibilityService : AccessibilityService() {
         private const val PREFS_NAME = "monocall_prefs"
         private const val KEY_STOP_DELAY_SECONDS = "auto_kb_stop_delay_seconds"
         private const val KEY_DETECTION_ENABLED = "auto_kb_detection_enabled"
+        private const val KEY_TRIGGER_MODE = "auto_trigger_mode"
         private const val DEFAULT_DELAY_SECONDS = 2
         private const val MIN_IME_HEIGHT_PX = 40
         private const val RECHECK_SHORT_MS = 160L
@@ -355,6 +364,36 @@ class MonoCallAccessibilityService : AccessibilityService() {
 
         private val _detectionEnabled = MutableStateFlow(true)
         val detectionEnabledFlow: StateFlow<Boolean> = _detectionEnabled.asStateFlow()
+
+        private val _triggerMode = MutableStateFlow(AutoTriggerMode.KEYBOARD)
+        val triggerModeFlow: StateFlow<AutoTriggerMode> = _triggerMode.asStateFlow()
+
+        fun getTriggerMode(context: Context): AutoTriggerMode {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_TRIGGER_MODE, AutoTriggerMode.KEYBOARD.name)
+            return AutoTriggerMode.entries.firstOrNull { it.name == raw } ?: AutoTriggerMode.KEYBOARD
+        }
+
+        fun setTriggerMode(context: Context, mode: AutoTriggerMode) {
+            val appContext = context.applicationContext
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TRIGGER_MODE, mode.name)
+                .apply()
+            _triggerMode.value = mode
+
+            val instance = activeInstance
+            if (instance != null) {
+                val shouldRunKeyboard = isDetectionEnabled(appContext) && mode == AutoTriggerMode.KEYBOARD
+                instance.handler.post { instance.handleDetectionToggled(shouldRunKeyboard) }
+            } else if (mode != AutoTriggerMode.KEYBOARD) {
+                SpeakerOverrideEngine.stop(
+                    context = appContext,
+                    requestingOwner = OverrideOwner.AUTO_KEYBOARD,
+                )
+            }
+            MonoCallTileService.requestUpdate(appContext)
+        }
 
         fun isDetectionEnabled(context: Context): Boolean {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

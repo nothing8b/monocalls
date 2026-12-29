@@ -77,6 +77,7 @@ import com.example.R
 import com.example.data.AudioHardwareDiagnostics
 import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
+import com.example.data.AutoTriggerMode
 import com.example.data.CallPhase
 import com.example.data.CallUiState
 import com.example.data.LastCallOutcome
@@ -95,6 +96,7 @@ fun CallScreen(
     onAddQuickTile: (() -> Unit)? = null,
     onOpenAccessibilitySettings: () -> Unit = {},
     onToggleAutoDetection: () -> Unit = {},
+    onSelectTriggerMode: (AutoTriggerMode) -> Unit = {},
     onSelectAutoStopDelay: (Int) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
@@ -199,6 +201,7 @@ fun CallScreen(
                     CallStatusIndicator(
                         isCallActive = uiState.isCallActive,
                         isAutoKeyboardActive = uiState.isAutoKeyboardActive,
+                        isAutoMicActive = uiState.isAutoMicActive,
                         isMicHoldActive = uiState.isMicHoldActive,
                     )
 
@@ -241,9 +244,12 @@ fun CallScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     AutoKeyboardPanel(
+                        triggerMode = uiState.triggerMode,
                         isEnabled = uiState.isAutoKeyboardEnabled,
                         isDetectionEnabled = uiState.isAutoDetectionEnabled,
                         isServiceConnected = uiState.isAutoServiceConnected,
+                        isMicWatcherRunning = uiState.isMicWatcherRunning,
+                        isMicCallSkipped = uiState.isMicCallSkipped,
                         isKeyboardDetected = uiState.isKeyboardDetected,
                         isExternalMicRecording = uiState.isExternalMicRecording,
                         isMicHoldActive = uiState.isMicHoldActive,
@@ -251,6 +257,10 @@ fun CallScreen(
                         isStandardMode = uiState.audioMode == AudioModeOption.STANDARD,
                         delaySeconds = uiState.autoStopDelaySeconds,
                         onOpenSettings = onOpenAccessibilitySettings,
+                        onSelectTriggerMode = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectTriggerMode(it)
+                        },
                         onToggleDetection = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleAutoDetection()
@@ -498,9 +508,12 @@ private fun SectionHeaderRow(
 
 @Composable
 private fun AutoKeyboardPanel(
+    triggerMode: AutoTriggerMode,
     isEnabled: Boolean,
     isDetectionEnabled: Boolean,
     isServiceConnected: Boolean,
+    isMicWatcherRunning: Boolean,
+    isMicCallSkipped: Boolean,
     isKeyboardDetected: Boolean,
     isExternalMicRecording: Boolean,
     isMicHoldActive: Boolean,
@@ -508,32 +521,53 @@ private fun AutoKeyboardPanel(
     isStandardMode: Boolean,
     delaySeconds: Int,
     onOpenSettings: () -> Unit,
+    onSelectTriggerMode: (AutoTriggerMode) -> Unit,
     onToggleDetection: () -> Unit,
     onSelectDelay: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val openCd = stringResource(R.string.cd_open_a11y_settings)
     val toggleCd = stringResource(R.string.cd_toggle_auto_kb)
-    val isArmedAndActive = isEnabled && isDetectionEnabled
+    val isMicMode = triggerMode == AutoTriggerMode.MIC_ONLY
+    val canPauseResume = isMicMode || isEnabled
+    val isArmedAndActive = canPauseResume && isDetectionEnabled
+    val isIndicatorLit = if (isMicMode) {
+        isDetectionEnabled && isMicWatcherRunning
+    } else {
+        isArmedAndActive && isServiceConnected
+    }
+
     val statusLabel = stringResource(
         when {
-            !isEnabled -> R.string.auto_kb_disabled
+            !isMicMode && !isEnabled -> R.string.auto_kb_disabled
             !isDetectionEnabled -> R.string.auto_kb_paused
             else -> R.string.auto_kb_enabled
         },
     )
-    val diagText = when {
-        !isEnabled -> null
-        !isServiceConnected -> stringResource(R.string.auto_kb_diag_waiting)
-        !isDetectionEnabled -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_paused)}"
-        isStandardMode -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_std)}"
-        isMicHoldActive -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_mic_hold)} · WIN $observedWindowCount"
-        else -> {
-            val kbState = stringResource(
-                if (isKeyboardDetected) R.string.auto_kb_diag_open else R.string.auto_kb_diag_closed,
-            )
-            val micSuffix = if (isExternalMicRecording) " · ${stringResource(R.string.auto_kb_diag_mic_tag)}" else ""
-            "${stringResource(R.string.auto_kb_diag_bound)} · $kbState$micSuffix · WIN $observedWindowCount"
+
+    val diagText = if (isMicMode) {
+        when {
+            !isDetectionEnabled -> "${stringResource(R.string.auto_kb_diag_mic_stopped)} · ${stringResource(R.string.auto_kb_diag_paused)}"
+            !isMicWatcherRunning -> stringResource(R.string.auto_kb_diag_mic_stopped)
+            isStandardMode -> "${stringResource(R.string.auto_kb_diag_mic_watching)} · ${stringResource(R.string.auto_kb_diag_std)}"
+            isMicCallSkipped -> "${stringResource(R.string.auto_kb_diag_mic_watching)} · ${stringResource(R.string.auto_kb_diag_mic_call_skip)}"
+            isExternalMicRecording -> "${stringResource(R.string.auto_kb_diag_mic_watching)} · ${stringResource(R.string.auto_kb_diag_mic_active)}"
+            else -> "${stringResource(R.string.auto_kb_diag_mic_watching)} · ${stringResource(R.string.auto_kb_diag_mic_idle)}"
+        }
+    } else {
+        when {
+            !isEnabled -> null
+            !isServiceConnected -> stringResource(R.string.auto_kb_diag_waiting)
+            !isDetectionEnabled -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_paused)}"
+            isStandardMode -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_std)}"
+            isMicHoldActive -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_mic_hold)} · WIN $observedWindowCount"
+            else -> {
+                val kbState = stringResource(
+                    if (isKeyboardDetected) R.string.auto_kb_diag_open else R.string.auto_kb_diag_closed,
+                )
+                val micSuffix = if (isExternalMicRecording) " · ${stringResource(R.string.auto_kb_diag_mic_tag)}" else ""
+                "${stringResource(R.string.auto_kb_diag_bound)} · $kbState$micSuffix · WIN $observedWindowCount"
+            }
         }
     }
 
@@ -561,7 +595,7 @@ private fun AutoKeyboardPanel(
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isArmedAndActive && isServiceConnected) {
+                            if (isIndicatorLit) {
                                 MaterialTheme.colorScheme.onBackground
                             } else {
                                 MaterialTheme.colorScheme.outline
@@ -584,7 +618,7 @@ private fun AutoKeyboardPanel(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            if (isEnabled) {
+            if (canPauseResume) {
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -654,6 +688,58 @@ private fun AutoKeyboardPanel(
             }
         }
 
+        // Compact 2-option mode switch: KEYBOARD | MIC ONLY
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                Triple(AutoTriggerMode.KEYBOARD, R.string.auto_mode_keyboard, R.string.cd_trigger_keyboard),
+                Triple(AutoTriggerMode.MIC_ONLY, R.string.auto_mode_mic, R.string.cd_trigger_mic),
+            ).forEach { (mode, labelRes, cdRes) ->
+                val selected = mode == triggerMode
+                val cd = stringResource(cdRes)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .testTag("trigger_mode_${mode.name.lowercase()}")
+                        .semantics { contentDescription = cd }
+                        .clickable(role = Role.RadioButton, onClick = { onSelectTriggerMode(mode) })
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
         if (diagText != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -670,24 +756,26 @@ private fun AutoKeyboardPanel(
                         .weight(1f)
                         .testTag("auto_kb_diag_text"),
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                        .testTag("auto_kb_settings_button")
-                        .semantics { contentDescription = openCd }
-                        .clickable(role = Role.Button, onClick = onOpenSettings)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.auto_kb_action_manage),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+                if (!isMicMode) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                            .testTag("auto_kb_settings_button")
+                            .semantics { contentDescription = openCd }
+                            .clickable(role = Role.Button, onClick = onOpenSettings)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.auto_kb_action_manage),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -757,6 +845,7 @@ private fun AutoKeyboardPanel(
 private fun CallStatusIndicator(
     isCallActive: Boolean,
     isAutoKeyboardActive: Boolean,
+    isAutoMicActive: Boolean,
     isMicHoldActive: Boolean,
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "active_dot_pulse")
@@ -787,6 +876,7 @@ private fun CallStatusIndicator(
         Text(
             text = stringResource(
                 when {
+                    isCallActive && isAutoMicActive -> R.string.status_auto_mic_active
                     isCallActive && isAutoKeyboardActive && isMicHoldActive -> R.string.status_auto_mic_hold
                     isCallActive && isAutoKeyboardActive -> R.string.status_auto_active
                     isCallActive -> R.string.status_active

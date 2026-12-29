@@ -39,6 +39,15 @@
                 android:value="Offline simulated call speakerphone routing session" />
         </service>
 
+        <service
+            android:name=".service.MicTriggerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches system audio recording state to toggle speakerphone routing" />
+        </service>
+
         <activity
             android:name=".tile.TileToggleActivity"
             android:exported="false"

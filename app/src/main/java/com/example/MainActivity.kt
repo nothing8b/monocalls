@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onToggleAutoDetection = callViewModel::toggleAutoDetection,
+                    onSelectTriggerMode = callViewModel::setTriggerMode,
                     onSelectAutoStopDelay = callViewModel::setAutoStopDelay,
                 )
             }

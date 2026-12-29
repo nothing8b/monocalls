@@ -17,6 +17,11 @@ enum class CallPhase {
     ACTIVE,
 }
 
+enum class AutoTriggerMode {
+    KEYBOARD,
+    MIC_ONLY,
+}
+
 data class AudioHardwareDiagnostics(
     val modeLabel: String = "NORMAL",
     val commDeviceLabel: String = "NONE",
@@ -41,12 +46,16 @@ data class CallUiState(
     val elapsedSeconds: Long = 0L,
     val isSilentStreamActive: Boolean = false,
     val isAutoKeyboardActive: Boolean = false,
+    val isAutoMicActive: Boolean = false,
+    val triggerMode: AutoTriggerMode = AutoTriggerMode.KEYBOARD,
     val isAutoKeyboardEnabled: Boolean = false,
     val isAutoDetectionEnabled: Boolean = true,
     val isAutoServiceConnected: Boolean = false,
+    val isMicWatcherRunning: Boolean = false,
     val isKeyboardDetected: Boolean = false,
     val isExternalMicRecording: Boolean = false,
     val isMicHoldActive: Boolean = false,
+    val isMicCallSkipped: Boolean = false,
     val observedWindowCount: Int = 0,
     val autoStopDelaySeconds: Int = 2,
     val telecomStatusLabel: String = "OFF",

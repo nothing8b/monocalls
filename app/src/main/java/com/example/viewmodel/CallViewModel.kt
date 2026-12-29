@@ -11,9 +11,11 @@ import com.example.audio.OverrideOwner
 import com.example.audio.SpeakerOverrideEngine
 import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
+import com.example.data.AutoTriggerMode
 import com.example.data.CallUiState
 import com.example.service.CallForegroundService
 import com.example.service.CallSessionStore
+import com.example.service.MicTriggerService
 import com.example.telecom.TelecomCallBridge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +33,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         CallUiState(
             diagnostics = routeController.readDiagnostics(),
             isAutoKeyboardEnabled = MonoCallAccessibilityService.isServiceEnabled(application),
+            triggerMode = MonoCallAccessibilityService.getTriggerMode(application),
             isAutoDetectionEnabled = MonoCallAccessibilityService.isDetectionEnabled(application),
             autoStopDelaySeconds = MonoCallAccessibilityService.getStopDelaySeconds(application),
         ),
@@ -48,6 +51,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                         elapsedSeconds = session.elapsedSeconds,
                         isSilentStreamActive = session.isSilentStreamActive,
                         isAutoKeyboardActive = session.isAutoKeyboardActive,
+                        isAutoMicActive = session.isAutoMicActive,
                         lastOutcome = session.lastOutcome,
                     )
                 }
@@ -80,12 +84,35 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Stream live AudioManager telemetry & elapsed time for auto-keyboard sessions.
+        viewModelScope.launch {
+            MonoCallAccessibilityService.triggerModeFlow.collect { mode ->
+                _uiState.update { it.copy(triggerMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            MicTriggerService.telemetry.collect { mic ->
+                _uiState.update {
+                    it.copy(
+                        isMicWatcherRunning = mic.isRunning,
+                        isMicCallSkipped = mic.isCallSkipped,
+                        isExternalMicRecording = if (it.triggerMode == AutoTriggerMode.MIC_ONLY) {
+                            mic.isRecordingActive
+                        } else {
+                            it.isExternalMicRecording
+                        },
+                    )
+                }
+            }
+        }
+
+        // Stream live AudioManager telemetry & elapsed time for auto sessions.
         viewModelScope.launch {
             while (isActive) {
                 val diag = routeController.readDiagnostics()
                 val startRealtime = SpeakerOverrideEngine.sessionStartElapsedRealtime
-                val isAuto = SpeakerOverrideEngine.currentOwner == OverrideOwner.AUTO_KEYBOARD
+                val owner = SpeakerOverrideEngine.currentOwner
+                val isAuto = owner == OverrideOwner.AUTO_KEYBOARD || owner == OverrideOwner.AUTO_MIC
                 val elapsed = if (isAuto && startRealtime > 0L) {
                     ((SystemClock.elapsedRealtime() - startRealtime) / 1000L).coerceAtLeast(0L)
                 } else {
@@ -104,12 +131,31 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAutoKeyboardState() {
         val app = getApplication<Application>()
+        val mode = MonoCallAccessibilityService.getTriggerMode(app)
+        val armed = MonoCallAccessibilityService.isDetectionEnabled(app)
         _uiState.update {
             it.copy(
+                triggerMode = mode,
                 isAutoKeyboardEnabled = MonoCallAccessibilityService.isServiceEnabled(app),
-                isAutoDetectionEnabled = MonoCallAccessibilityService.isDetectionEnabled(app),
+                isAutoDetectionEnabled = armed,
                 autoStopDelaySeconds = MonoCallAccessibilityService.getStopDelaySeconds(app),
             )
+        }
+        if (mode == AutoTriggerMode.MIC_ONLY && armed && !MicTriggerService.telemetry.value.isRunning) {
+            startMicWatcher(app)
+        }
+    }
+
+    fun setTriggerMode(mode: AutoTriggerMode) {
+        val app = getApplication<Application>()
+        MonoCallAccessibilityService.setTriggerMode(app, mode)
+        _uiState.update { it.copy(triggerMode = mode) }
+
+        val armed = MonoCallAccessibilityService.isDetectionEnabled(app)
+        if (mode == AutoTriggerMode.MIC_ONLY && armed) {
+            startMicWatcher(app)
+        } else {
+            stopMicWatcher(app)
         }
     }
 
@@ -118,6 +164,26 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         val next = !MonoCallAccessibilityService.isDetectionEnabled(app)
         MonoCallAccessibilityService.setDetectionEnabled(app, next)
         _uiState.update { it.copy(isAutoDetectionEnabled = next) }
+
+        if (MonoCallAccessibilityService.getTriggerMode(app) == AutoTriggerMode.MIC_ONLY) {
+            if (next) startMicWatcher(app) else stopMicWatcher(app)
+        }
+    }
+
+    private fun startMicWatcher(app: Application) {
+        try {
+            ContextCompat.startForegroundService(app, MicTriggerService.createStartIntent(app))
+        } catch (_: RuntimeException) {
+            // Ignore if restricted in current state
+        }
+    }
+
+    private fun stopMicWatcher(app: Application) {
+        try {
+            app.startService(MicTriggerService.createStopIntent(app))
+        } catch (_: RuntimeException) {
+            SpeakerOverrideEngine.stop(app, requestingOwner = OverrideOwner.AUTO_MIC)
+        }
     }
 
     fun setAutoStopDelay(seconds: Int) {
@@ -159,7 +225,8 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startCall() {
         val current = _uiState.value
-        if (current.isCallActive && !current.isAutoKeyboardActive) return
+        val isAutoActive = current.isAutoKeyboardActive || current.isAutoMicActive
+        if (current.isCallActive && !isAutoActive) return
         val app = getApplication<Application>()
         val intent = CallForegroundService.createStartIntent(
             context = app,
