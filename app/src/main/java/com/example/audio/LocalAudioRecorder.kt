@@ -57,7 +57,21 @@ class LocalAudioRecorder(private val context: Context) {
             try {
                 val mediaRecorder = createMediaRecorder()
                 candidate = mediaRecorder
+
+                // 1. Set audio source first.
                 mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+
+                // 2. setPrivacySensitive(false) MUST be called after setAudioSource()
+                //    and strictly BEFORE setOutputFormat() per Android's MediaRecorder state machine.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        mediaRecorder.setPrivacySensitive(false)
+                    } catch (_: RuntimeException) {
+                        // Fall back cleanly if device ROM rejects privacySensitive toggle
+                    }
+                }
+
+                // 3. Configure output format, encoder, and low-bitrate speech parameters.
                 when (spec) {
                     AudioFormatSpec.AMR_NB -> {
                         mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
@@ -74,24 +88,20 @@ class LocalAudioRecorder(private val context: Context) {
                         mediaRecorder.setAudioEncodingBitRate(16000)
                     }
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    mediaRecorder.setPrivacySensitive(false)
-                }
+
+                // 4. Output file, prepare, start.
                 mediaRecorder.setOutputFile(targetFile.absolutePath)
                 mediaRecorder.prepare()
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    registerSilencedCallback(mediaRecorder, onSilencedChanged)
-                }
-
                 mediaRecorder.start()
+
                 recorder = mediaRecorder
                 currentFile = targetFile
                 currentFormat = spec
                 lastSilencedState = false
 
-                // Check initial silenced state right after start in case another app already holds mic.
+                // 5. Monitor silenced state only after recording has started safely.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    registerSilencedCallback(mediaRecorder, onSilencedChanged)
                     val initialSilenced = isRecorderSilenced(mediaRecorder)
                     if (initialSilenced != lastSilencedState) {
                         lastSilencedState = initialSilenced

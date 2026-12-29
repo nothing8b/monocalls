@@ -151,11 +151,14 @@ class CallForegroundService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, initialNotification, fgsType)
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            val detail = e.message?.take(80) ?: e.javaClass.simpleName
             CallSessionStore.update {
                 it.copy(
                     phase = CallPhase.IDLE,
-                    lastOutcome = LastCallOutcome.Error(getString(R.string.error_recorder_start)),
+                    lastOutcome = LastCallOutcome.Error(
+                        "${getString(R.string.error_recorder_start)} (FGS: $detail)",
+                    ),
                 )
             }
             stopSelf()
@@ -175,11 +178,15 @@ class CallForegroundService : Service() {
 
         if (result.isFailure) {
             routeController.restoreDefaultAudioMode()
+            val err = result.exceptionOrNull()
+            val detail = err?.message?.take(80) ?: err?.javaClass?.simpleName ?: "unknown"
             CallSessionStore.update {
                 it.copy(
                     phase = CallPhase.IDLE,
                     isMicYielded = false,
-                    lastOutcome = LastCallOutcome.Error(getString(R.string.error_recorder_start)),
+                    lastOutcome = LastCallOutcome.Error(
+                        "${getString(R.string.error_recorder_start)} ($detail)",
+                    ),
                 )
             }
             stopForegroundAndSelf()
