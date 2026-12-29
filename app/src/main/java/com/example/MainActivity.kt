@@ -111,19 +111,28 @@ class MainActivity : ComponentActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        val granted = ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.RECORD_AUDIO,
-                        ) == PackageManager.PERMISSION_GRANTED
-                        callViewModel.updateMicPermission(
-                            granted = granted,
-                            permanentlyDenied = if (granted) {
-                                false
-                            } else {
-                                callViewModel.uiState.value.permissionPermanentlyDenied
-                            },
-                        )
+                    when (event) {
+                        Lifecycle.Event.ON_START -> {
+                            callViewModel.setAppInForeground(true)
+                        }
+                        Lifecycle.Event.ON_STOP -> {
+                            callViewModel.setAppInForeground(false)
+                        }
+                        Lifecycle.Event.ON_RESUME -> {
+                            val granted = ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            callViewModel.updateMicPermission(
+                                granted = granted,
+                                permanentlyDenied = if (granted) {
+                                    false
+                                } else {
+                                    callViewModel.uiState.value.permissionPermanentlyDenied
+                                },
+                            )
+                        }
+                        else -> Unit
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -151,6 +160,7 @@ class MainActivity : ComponentActivity() {
                         startCallAfterGrant = false
                         requestRequiredPermissions()
                     },
+                    onToggleMicRelease = callViewModel::toggleManualMicPause,
                     onOpenAppSettings = ::openAppSettings,
                     onToggleArchive = callViewModel::setArchiveVisible,
                     onToggleTheme = callViewModel::toggleTheme,

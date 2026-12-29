@@ -50,6 +50,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                         audioRoute = session.audioRoute,
                         elapsedSeconds = session.elapsedSeconds,
                         isMicYielded = session.isMicYielded,
+                        isMicManuallyPaused = session.isMicManuallyPaused,
                         waveformSamples = session.waveformSamples,
                         activeFormat = session.activeFormat,
                         lastOutcome = session.lastOutcome,
@@ -114,6 +115,26 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             retention = current.retentionPolicy,
         )
         ContextCompat.startForegroundService(app, intent)
+    }
+
+    fun setAppInForeground(inForeground: Boolean) {
+        if (!_uiState.value.isCallActive) return
+        val app = getApplication<Application>()
+        try {
+            app.startService(CallForegroundService.createSetForegroundIntent(app, inForeground))
+        } catch (_: IllegalStateException) {
+            // Service may already be stopping
+        }
+    }
+
+    fun toggleManualMicPause() {
+        if (!_uiState.value.isCallActive) return
+        val app = getApplication<Application>()
+        try {
+            app.startService(CallForegroundService.createToggleManualPauseIntent(app))
+        } catch (_: IllegalStateException) {
+            // Service may already be stopping
+        }
     }
 
     fun endCall() {

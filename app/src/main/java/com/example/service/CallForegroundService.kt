@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class CallSessionSnapshot(
     val phase: CallPhase = CallPhase.IDLE,
@@ -43,6 +44,7 @@ data class CallSessionSnapshot(
     val audioRoute: AudioRoute = AudioRoute.EARPIECE,
     val elapsedSeconds: Long = 0L,
     val isMicYielded: Boolean = false,
+    val isMicManuallyPaused: Boolean = false,
     val activeFormat: AudioFormatSpec = AudioFormatSpec.AMR_NB,
     val waveformSamples: List<Float> = List(CallSessionStore.WAVEFORM_BAR_COUNT) { 0f },
     val lastOutcome: LastCallOutcome? = null,
@@ -67,21 +69,22 @@ object CallSessionStore {
         _state.update { it.copy(audioRoute = route) }
     }
 
-    fun clearOutcome() {
-        _state.update { it.copy(lastOutcome = null) }
-    }
-
     fun postError(message: String) {
         _state.update { it.copy(lastOutcome = LastCallOutcome.Error(message)) }
     }
 }
 
 /**
- * Foreground service that keeps the simulated call, MODE_IN_COMMUNICATION audio routing,
- * elapsed timer, and low-bitrate local recording alive in the background.
- * Recording uses AudioSource.MIC with privacySensitive(false) and monitors isClientSilenced
- * so other voice tools (such as Wispr Flow) can preempt the mic while MODE_IN_COMMUNICATION
- * remains held and recording auto-resumes when the mic becomes free.
+ * Foreground service owning the simulated call session.
+ *
+ * To actually coexist with apps like Wispr Flow (which refuse to record if another app holds
+ * an open MediaRecorder or MODE_IN_COMMUNICATION), this service genuinely STOPS & RELEASES
+ * both MediaRecorder and MODE_IN_COMMUNICATION whenever:
+ *  - MonoCall moves to the background (ACTION_RELEASE_MIC), OR
+ *  - The user manually taps RELEASE MIC (e.g., before invoking a floating overlay).
+ *
+ * The call timer and ongoing notification stay alive the whole time, and recording + routing
+ * resume automatically when returning to MonoCall (unless manually paused).
  */
 class CallForegroundService : Service() {
 
@@ -95,8 +98,14 @@ class CallForegroundService : Service() {
     private var waveformJob: Job? = null
     private var callStartElapsedRealtime: Long = 0L
     private var isSessionActive: Boolean = false
+    private var isMicOpen: Boolean = false
+    private var isAppInForeground: Boolean = true
+    private var isManuallyPaused: Boolean = false
     private var lastNotifiedSecond: Long = -1L
-    private var lastNotifiedYielded: Boolean = false
+    private var lastNotifiedReleased: Boolean = false
+
+    // All valid audio segment files created during the current call session.
+    private val sessionSegments = mutableListOf<File>()
 
     override fun onCreate() {
         super.onCreate()
@@ -124,9 +133,33 @@ class CallForegroundService : Service() {
                 val route = AudioRoute.entries.firstOrNull { it.name == routeName }
                 if (route != null) {
                     CallSessionStore.setAudioRoute(route)
-                    if (isSessionActive) {
+                    if (isSessionActive && isMicOpen) {
                         routeController.applyRoute(route)
                     }
+                }
+            }
+            ACTION_SET_FOREGROUND -> {
+                isAppInForeground = intent.getBooleanExtra(EXTRA_IN_FOREGROUND, true)
+                if (isSessionActive) {
+                    if (isAppInForeground && !isManuallyPaused) {
+                        acquireMicAndRoute()
+                    } else if (!isAppInForeground) {
+                        releaseMicAndRoute()
+                    }
+                }
+            }
+            ACTION_TOGGLE_MANUAL_PAUSE -> {
+                if (isSessionActive) {
+                    if (isMicOpen) {
+                        isManuallyPaused = true
+                        releaseMicAndRoute()
+                    } else {
+                        isManuallyPaused = false
+                        if (isAppInForeground) {
+                            acquireMicAndRoute()
+                        }
+                    }
+                    CallSessionStore.update { it.copy(isMicManuallyPaused = isManuallyPaused) }
                 }
             }
             ACTION_END_CALL -> {
@@ -139,11 +172,13 @@ class CallForegroundService : Service() {
     private fun startCallSession(route: AudioRoute, retention: RetentionPolicy) {
         if (isSessionActive) return
 
+        sessionSegments.clear()
+        isAppInForeground = true
+        isManuallyPaused = false
         CallSessionStore.setAudioRoute(route)
         CallSessionStore.setRetentionPolicy(retention)
 
-        // Enter foreground immediately after startForegroundService() to satisfy Android 8+/14+ FGS rules.
-        val initialNotification = buildNotification(elapsedSeconds = 0L, isMicYielded = false)
+        val initialNotification = buildNotification(elapsedSeconds = 0L, isMicReleased = false)
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         } else {
@@ -165,27 +200,16 @@ class CallForegroundService : Service() {
             return
         }
 
-        // Always hold MODE_IN_COMMUNICATION for the entire simulated call (no aggressive audio focus).
-        routeController.enterCallAudioMode(route)
-
-        val result = recorder.startRecording(
-            onSilencedChanged = { silenced ->
-                if (!isSessionActive) return@startRecording
-                CallSessionStore.update { it.copy(isMicYielded = silenced) }
-                refreshNotificationIfNeeded(force = true)
-            },
-        )
-
-        if (result.isFailure) {
+        val acquired = acquireMicAndRouteInternal(route)
+        if (!acquired.first) {
             routeController.restoreDefaultAudioMode()
-            val err = result.exceptionOrNull()
-            val detail = err?.message?.take(80) ?: err?.javaClass?.simpleName ?: "unknown"
             CallSessionStore.update {
                 it.copy(
                     phase = CallPhase.IDLE,
                     isMicYielded = false,
+                    isMicManuallyPaused = false,
                     lastOutcome = LastCallOutcome.Error(
-                        "${getString(R.string.error_recorder_start)} ($detail)",
+                        "${getString(R.string.error_recorder_start)} (${acquired.second})",
                     ),
                 )
             }
@@ -193,28 +217,89 @@ class CallForegroundService : Service() {
             return
         }
 
-        val activeFormat = result.getOrDefault(AudioFormatSpec.AMR_NB)
-        val initiallyYielded = recorder.isCurrentlySilenced()
         isSessionActive = true
         callStartElapsedRealtime = SystemClock.elapsedRealtime()
         lastNotifiedSecond = 0L
-        lastNotifiedYielded = initiallyYielded
+        lastNotifiedReleased = false
 
         CallSessionStore.update {
             it.copy(
                 phase = CallPhase.ACTIVE,
-                activeFormat = activeFormat,
                 elapsedSeconds = 0L,
-                isMicYielded = initiallyYielded,
+                isMicYielded = false,
+                isMicManuallyPaused = false,
                 waveformSamples = List(CallSessionStore.WAVEFORM_BAR_COUNT) { 0f },
                 lastOutcome = null,
             )
         }
 
-        if (initiallyYielded) {
+        startMeters()
+    }
+
+    private fun acquireMicAndRoute() {
+        if (!isSessionActive || isMicOpen) return
+        val result = acquireMicAndRouteInternal(CallSessionStore.state.value.audioRoute)
+        if (result.first) {
+            CallSessionStore.update { it.copy(isMicYielded = false) }
+            refreshNotificationIfNeeded(force = true)
+        } else {
+            // Keep call timer alive and show released state if mic couldn't be reclaimed yet.
+            routeController.restoreDefaultAudioMode()
+            CallSessionStore.update { it.copy(isMicYielded = true) }
             refreshNotificationIfNeeded(force = true)
         }
-        startMeters()
+    }
+
+    private fun acquireMicAndRouteInternal(route: AudioRoute): Pair<Boolean, String> {
+        routeController.enterCallAudioMode(route)
+        val result = recorder.startRecording(
+            onSilencedChanged = { silenced ->
+                if (!isSessionActive || !isMicOpen) return@startRecording
+                // If another app preempts our stream even while we're visible, genuinely release
+                // both MediaRecorder and MODE_IN_COMMUNICATION so it can record cleanly.
+                if (silenced) {
+                    serviceScope.launch {
+                        if (isSessionActive && isMicOpen) {
+                            releaseMicAndRoute()
+                        }
+                    }
+                }
+            },
+        )
+        return if (result.isSuccess) {
+            isMicOpen = true
+            val format = result.getOrDefault(AudioFormatSpec.AMR_NB)
+            CallSessionStore.update { it.copy(activeFormat = format, isMicYielded = false) }
+            true to ""
+        } else {
+            isMicOpen = false
+            routeController.restoreDefaultAudioMode()
+            val err = result.exceptionOrNull()
+            val detail = err?.message?.take(80) ?: err?.javaClass?.simpleName ?: "unknown"
+            false to detail
+        }
+    }
+
+    /**
+     * Truly stops and releases MediaRecorder AND restores AudioManager.MODE_NORMAL so
+     * Wispr Flow / other voice apps see NO active recording or call mode.
+     */
+    private fun releaseMicAndRoute() {
+        if (isMicOpen) {
+            isMicOpen = false
+            val segmentResult = recorder.stopRecording()
+            if (segmentResult.succeeded && segmentResult.file != null) {
+                sessionSegments.add(segmentResult.file)
+            }
+        }
+        routeController.restoreDefaultAudioMode()
+        CallSessionStore.update {
+            it.copy(
+                isMicYielded = true,
+                waveformSamples = List(CallSessionStore.WAVEFORM_BAR_COUNT) { 0f },
+            )
+        }
+        refreshNotificationIfNeeded(force = true)
     }
 
     private fun endCallSession() {
@@ -230,32 +315,46 @@ class CallForegroundService : Service() {
         val formattedDuration = formatDuration(finalElapsedSeconds)
         val policy = CallSessionStore.state.value.retentionPolicy
 
-        val sessionResult = recorder.stopRecording()
+        if (isMicOpen) {
+            isMicOpen = false
+            val finalSegment = recorder.stopRecording()
+            if (finalSegment.succeeded && finalSegment.file != null) {
+                sessionSegments.add(finalSegment.file)
+            }
+        }
         routeController.restoreDefaultAudioMode()
 
+        val existingSegments = sessionSegments.filter { it.exists() && it.length() > 0L }
         val outcome: LastCallOutcome = when {
-            !sessionResult.succeeded || sessionResult.file == null -> {
-                sessionResult.file?.delete()
-                LastCallOutcome.Error(getString(R.string.error_recorder_stop))
+            existingSegments.isEmpty() -> {
+                LastCallOutcome.Deleted(durationFormatted = formattedDuration)
             }
             policy == RetentionPolicy.AUTO_DELETE -> {
-                sessionResult.file.delete()
+                existingSegments.forEach { it.delete() }
                 LastCallOutcome.Deleted(durationFormatted = formattedDuration)
             }
             else -> {
+                val totalBytes = existingSegments.sumOf { it.length() }
                 LastCallOutcome.Saved(
                     durationFormatted = formattedDuration,
-                    sizeFormatted = formatBytes(sessionResult.file.length()),
-                    fileName = sessionResult.file.name,
+                    sizeFormatted = formatBytes(totalBytes),
+                    fileName = if (existingSegments.size == 1) {
+                        existingSegments.first().name
+                    } else {
+                        "${existingSegments.size} segments"
+                    },
                 )
             }
         }
+        sessionSegments.clear()
+        isManuallyPaused = false
 
         CallSessionStore.update {
             it.copy(
                 phase = CallPhase.IDLE,
                 elapsedSeconds = 0L,
                 isMicYielded = false,
+                isMicManuallyPaused = false,
                 waveformSamples = List(CallSessionStore.WAVEFORM_BAR_COUNT) { 0f },
                 lastOutcome = outcome,
                 savedFilesVersion = it.savedFilesVersion + 1,
@@ -271,13 +370,7 @@ class CallForegroundService : Service() {
         timerJob = serviceScope.launch {
             while (isActive && isSessionActive) {
                 val elapsed = (SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L
-                val silenced = recorder.isCurrentlySilenced()
-                CallSessionStore.update {
-                    it.copy(
-                        elapsedSeconds = elapsed,
-                        isMicYielded = silenced,
-                    )
-                }
+                CallSessionStore.update { it.copy(elapsedSeconds = elapsed) }
                 refreshNotificationIfNeeded(force = false)
                 delay(250L)
             }
@@ -288,7 +381,7 @@ class CallForegroundService : Service() {
             repeat(CallSessionStore.WAVEFORM_BAR_COUNT) { buffer.addLast(0f) }
 
             while (isActive && isSessionActive) {
-                val sample = recorder.sampleAmplitudeNormalized()
+                val sample = if (isMicOpen) recorder.sampleAmplitudeNormalized() else 0f
                 if (buffer.size >= CallSessionStore.WAVEFORM_BAR_COUNT) {
                     buffer.removeFirst()
                 }
@@ -309,11 +402,11 @@ class CallForegroundService : Service() {
     private fun refreshNotificationIfNeeded(force: Boolean) {
         val state = CallSessionStore.state.value
         val sec = state.elapsedSeconds
-        val yielded = state.isMicYielded
-        if (!force && sec == lastNotifiedSecond && yielded == lastNotifiedYielded) return
+        val released = state.isMicYielded
+        if (!force && sec == lastNotifiedSecond && released == lastNotifiedReleased) return
         lastNotifiedSecond = sec
-        lastNotifiedYielded = yielded
-        notificationManager.notify(NOTIFICATION_ID, buildNotification(sec, yielded))
+        lastNotifiedReleased = released
+        notificationManager.notify(NOTIFICATION_ID, buildNotification(sec, released))
     }
 
     private fun ensureNotificationChannel() {
@@ -332,7 +425,7 @@ class CallForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(elapsedSeconds: Long, isMicYielded: Boolean): Notification {
+    private fun buildNotification(elapsedSeconds: Long, isMicReleased: Boolean): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -355,7 +448,7 @@ class CallForegroundService : Service() {
 
         val formattedTime = formatDuration(elapsedSeconds)
         val contentText = getString(
-            if (isMicYielded) R.string.notif_text_yielded else R.string.notif_text_recording,
+            if (isMicReleased) R.string.notif_text_yielded else R.string.notif_text_recording,
             formattedTime,
         )
 
@@ -386,7 +479,10 @@ class CallForegroundService : Service() {
         stopMeters()
         if (isSessionActive) {
             isSessionActive = false
-            recorder.stopRecording()
+            if (isMicOpen) {
+                isMicOpen = false
+                recorder.stopRecording()
+            }
             routeController.restoreDefaultAudioMode()
         }
         recorder.release()
@@ -401,9 +497,12 @@ class CallForegroundService : Service() {
         const val ACTION_START_CALL = "com.example.action.START_CALL"
         const val ACTION_END_CALL = "com.example.action.END_CALL"
         const val ACTION_UPDATE_ROUTE = "com.example.action.UPDATE_ROUTE"
+        const val ACTION_SET_FOREGROUND = "com.example.action.SET_FOREGROUND"
+        const val ACTION_TOGGLE_MANUAL_PAUSE = "com.example.action.TOGGLE_MANUAL_PAUSE"
 
         const val EXTRA_AUDIO_ROUTE = "extra_audio_route"
         const val EXTRA_RETENTION_POLICY = "extra_retention_policy"
+        const val EXTRA_IN_FOREGROUND = "extra_in_foreground"
 
         private const val WAVEFORM_INTERVAL_MS = 65L
 
@@ -424,6 +523,19 @@ class CallForegroundService : Service() {
             action = ACTION_UPDATE_ROUTE
             putExtra(EXTRA_AUDIO_ROUTE, route.name)
         }
+
+        fun createSetForegroundIntent(
+            context: Context,
+            inForeground: Boolean,
+        ): Intent = Intent(context, CallForegroundService::class.java).apply {
+            action = ACTION_SET_FOREGROUND
+            putExtra(EXTRA_IN_FOREGROUND, inForeground)
+        }
+
+        fun createToggleManualPauseIntent(context: Context): Intent =
+            Intent(context, CallForegroundService::class.java).apply {
+                action = ACTION_TOGGLE_MANUAL_PAUSE
+            }
 
         fun createEndIntent(context: Context): Intent =
             Intent(context, CallForegroundService::class.java).apply {

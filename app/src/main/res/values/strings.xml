@@ -65,14 +65,18 @@
     <string name="label_recording_badge">REC</string>
     <string name="label_no_network">NO NETWORK</string>
 
-    <!-- Background Service & Auto-Yield -->
-    <string name="status_mic_yielded">YIELDED · OTHER APP</string>
-    <string name="yield_hint">MODE_IN_COMMUNICATION held · auto-resumes when mic is free</string>
-    <string name="mode_badge_comm">COMM MODE · AUTO-YIELD</string>
+    <!-- Background Service & Mic Release -->
+    <string name="status_mic_released">MIC RELEASED</string>
+    <string name="status_mic_yielded">MIC RELEASED · READY FOR OTHER APPS</string>
+    <string name="yield_hint">Mic &amp; call mode released so apps like Wispr Flow can record</string>
+    <string name="mode_badge_comm">COMM MODE · AUTO-RELEASE</string>
+    <string name="action_release_mic">RELEASE MIC</string>
+    <string name="action_resume_mic">RESUME MIC</string>
+    <string name="cd_toggle_mic_release">Toggle microphone release for other apps</string>
     <string name="notif_channel_name">Active Simulated Call</string>
     <string name="notif_channel_desc">Shows ongoing simulated call status and End Call control</string>
     <string name="notif_title_active">MonoCall Active</string>
     <string name="notif_text_recording">Recording locally · %1$s</string>
-    <string name="notif_text_yielded">Mic yielded to other app · %1$s</string>
+    <string name="notif_text_yielded">Mic released · %1$s</string>
     <string name="notif_action_end">END CALL</string>
 </resources>

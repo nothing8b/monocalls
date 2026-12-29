@@ -58,6 +58,7 @@ data class CallUiState(
     val audioRoute: AudioRoute = AudioRoute.EARPIECE,
     val elapsedSeconds: Long = 0L,
     val isMicYielded: Boolean = false,
+    val isMicManuallyPaused: Boolean = false,
     val waveformSamples: List<Float> = List(28) { 0f },
     val activeFormat: AudioFormatSpec = AudioFormatSpec.AMR_NB,
     val hasMicPermission: Boolean = false,

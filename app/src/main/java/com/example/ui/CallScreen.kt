@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -98,6 +99,7 @@ fun CallScreen(
     onSelectAudioRoute: (AudioRoute) -> Unit,
     onCallButtonClick: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onToggleMicRelease: () -> Unit = {},
     onOpenAppSettings: () -> Unit,
     onToggleArchive: (Boolean) -> Unit,
     onToggleTheme: () -> Unit,
@@ -252,15 +254,27 @@ fun CallScreen(
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // Auto-yield notice while another app (e.g., Wispr Flow) owns the microphone
+                    // One-tap manual release/resume control (for floating overlays like Wispr Flow)
                     AnimatedVisibility(
-                        visible = uiState.isCallActive && uiState.isMicYielded,
+                        visible = uiState.isCallActive,
                         enter = fadeIn() + slideInVertically { it / 3 },
-                        exit = fadeOut() + slideOutVertically { it / 3 },
+                        exit = fadeOut(),
                     ) {
-                        YieldedStatusBanner()
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            MicReleaseChip(
+                                isReleased = uiState.isMicYielded,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleMicRelease()
+                                },
+                            )
+                            if (uiState.isMicYielded) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                YieldedStatusBanner()
+                            }
+                        }
                     }
 
                     // Permission notice (inline, minimal, only when mic permission missing)
@@ -520,6 +534,67 @@ private fun CallStatusIndicator(
             },
             modifier = Modifier.testTag("call_status_label"),
         )
+    }
+}
+
+@Composable
+private fun MicReleaseChip(
+    isReleased: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    val cdText = stringResource(R.string.cd_toggle_mic_release)
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .background(
+                if (isReleased) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+            )
+            .border(
+                width = 1.dp,
+                color = if (isReleased) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
+                shape = shape,
+            )
+            .testTag("toggle_mic_release_button")
+            .semantics { contentDescription = cdText }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val contentColor = if (isReleased) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onBackground
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = if (isReleased) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(
+                    if (isReleased) R.string.action_resume_mic else R.string.action_release_mic,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
