@@ -31,6 +31,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         CallUiState(
             diagnostics = routeController.readDiagnostics(),
             isAutoKeyboardEnabled = MonoCallAccessibilityService.isServiceEnabled(application),
+            isAutoDetectionEnabled = MonoCallAccessibilityService.isDetectionEnabled(application),
             autoStopDelaySeconds = MonoCallAccessibilityService.getStopDelaySeconds(application),
         ),
     )
@@ -65,9 +66,17 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isAutoServiceConnected = telemetry.isServiceConnected,
                         isKeyboardDetected = telemetry.isKeyboardVisible,
+                        isExternalMicRecording = telemetry.isExternalRecordingActive,
+                        isMicHoldActive = telemetry.isMicHoldActive,
                         observedWindowCount = telemetry.windowCount,
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            MonoCallAccessibilityService.detectionEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(isAutoDetectionEnabled = enabled) }
             }
         }
 
@@ -98,9 +107,17 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 isAutoKeyboardEnabled = MonoCallAccessibilityService.isServiceEnabled(app),
+                isAutoDetectionEnabled = MonoCallAccessibilityService.isDetectionEnabled(app),
                 autoStopDelaySeconds = MonoCallAccessibilityService.getStopDelaySeconds(app),
             )
         }
+    }
+
+    fun toggleAutoDetection() {
+        val app = getApplication<Application>()
+        val next = !MonoCallAccessibilityService.isDetectionEnabled(app)
+        MonoCallAccessibilityService.setDetectionEnabled(app, next)
+        _uiState.update { it.copy(isAutoDetectionEnabled = next) }
     }
 
     fun setAutoStopDelay(seconds: Int) {

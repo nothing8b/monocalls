@@ -94,6 +94,7 @@ fun CallScreen(
     onToggleTheme: () -> Unit,
     onAddQuickTile: (() -> Unit)? = null,
     onOpenAccessibilitySettings: () -> Unit = {},
+    onToggleAutoDetection: () -> Unit = {},
     onSelectAutoStopDelay: (Int) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
@@ -198,6 +199,7 @@ fun CallScreen(
                     CallStatusIndicator(
                         isCallActive = uiState.isCallActive,
                         isAutoKeyboardActive = uiState.isAutoKeyboardActive,
+                        isMicHoldActive = uiState.isMicHoldActive,
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -240,12 +242,19 @@ fun CallScreen(
 
                     AutoKeyboardPanel(
                         isEnabled = uiState.isAutoKeyboardEnabled,
+                        isDetectionEnabled = uiState.isAutoDetectionEnabled,
                         isServiceConnected = uiState.isAutoServiceConnected,
                         isKeyboardDetected = uiState.isKeyboardDetected,
+                        isExternalMicRecording = uiState.isExternalMicRecording,
+                        isMicHoldActive = uiState.isMicHoldActive,
                         observedWindowCount = uiState.observedWindowCount,
                         isStandardMode = uiState.audioMode == AudioModeOption.STANDARD,
                         delaySeconds = uiState.autoStopDelaySeconds,
                         onOpenSettings = onOpenAccessibilitySettings,
+                        onToggleDetection = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleAutoDetection()
+                        },
                         onSelectDelay = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelectAutoStopDelay(it)
@@ -490,25 +499,41 @@ private fun SectionHeaderRow(
 @Composable
 private fun AutoKeyboardPanel(
     isEnabled: Boolean,
+    isDetectionEnabled: Boolean,
     isServiceConnected: Boolean,
     isKeyboardDetected: Boolean,
+    isExternalMicRecording: Boolean,
+    isMicHoldActive: Boolean,
     observedWindowCount: Int,
     isStandardMode: Boolean,
     delaySeconds: Int,
     onOpenSettings: () -> Unit,
+    onToggleDetection: () -> Unit,
     onSelectDelay: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val openCd = stringResource(R.string.cd_open_a11y_settings)
+    val toggleCd = stringResource(R.string.cd_toggle_auto_kb)
+    val isArmedAndActive = isEnabled && isDetectionEnabled
+    val statusLabel = stringResource(
+        when {
+            !isEnabled -> R.string.auto_kb_disabled
+            !isDetectionEnabled -> R.string.auto_kb_paused
+            else -> R.string.auto_kb_enabled
+        },
+    )
     val diagText = when {
         !isEnabled -> null
         !isServiceConnected -> stringResource(R.string.auto_kb_diag_waiting)
+        !isDetectionEnabled -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_paused)}"
         isStandardMode -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_std)}"
+        isMicHoldActive -> "${stringResource(R.string.auto_kb_diag_bound)} · ${stringResource(R.string.auto_kb_diag_mic_hold)} · WIN $observedWindowCount"
         else -> {
             val kbState = stringResource(
                 if (isKeyboardDetected) R.string.auto_kb_diag_open else R.string.auto_kb_diag_closed,
             )
-            "${stringResource(R.string.auto_kb_diag_bound)} · $kbState · WIN $observedWindowCount"
+            val micSuffix = if (isExternalMicRecording) " · ${stringResource(R.string.auto_kb_diag_mic_tag)}" else ""
+            "${stringResource(R.string.auto_kb_diag_bound)} · $kbState$micSuffix · WIN $observedWindowCount"
         }
     }
 
@@ -536,7 +561,7 @@ private fun AutoKeyboardPanel(
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isEnabled && isServiceConnected) {
+                            if (isArmedAndActive && isServiceConnected) {
                                 MaterialTheme.colorScheme.onBackground
                             } else {
                                 MaterialTheme.colorScheme.outline
@@ -544,62 +569,126 @@ private fun AutoKeyboardPanel(
                         ),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${stringResource(R.string.auto_kb_label)} · ${
-                            stringResource(
-                                if (isEnabled) R.string.auto_kb_enabled else R.string.auto_kb_disabled,
-                            )
-                        }",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isEnabled) {
-                            MaterialTheme.colorScheme.onBackground
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (diagText != null) {
-                        Text(
-                            text = diagText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("auto_kb_diag_text"),
-                        )
-                    }
-                }
+                Text(
+                    text = "${stringResource(R.string.auto_kb_label)} · $statusLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isArmedAndActive) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(
-                        width = 1.dp,
-                        color = if (isEnabled) {
-                            MaterialTheme.colorScheme.outlineVariant
+            Spacer(modifier = Modifier.width(8.dp))
+
+            if (isEnabled) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (isDetectionEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isDetectionEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .testTag("auto_kb_toggle_button")
+                        .semantics { contentDescription = toggleCd }
+                        .clickable(role = Role.Switch, onClick = onToggleDetection)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (isDetectionEnabled) {
+                                R.string.auto_kb_action_pause
+                            } else {
+                                R.string.auto_kb_action_resume
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isDetectionEnabled) {
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onBackground
                         },
-                        shape = RoundedCornerShape(6.dp),
+                        maxLines = 1,
                     )
-                    .testTag("auto_kb_settings_button")
-                    .semantics { contentDescription = openCd }
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center,
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .testTag("auto_kb_settings_button")
+                        .semantics { contentDescription = openCd }
+                        .clickable(role = Role.Button, onClick = onOpenSettings)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.auto_kb_action_enable),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        if (diagText != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(
-                        if (isEnabled) R.string.auto_kb_action_manage else R.string.auto_kb_action_enable,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    text = diagText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("auto_kb_diag_text"),
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                        .testTag("auto_kb_settings_button")
+                        .semantics { contentDescription = openCd }
+                        .clickable(role = Role.Button, onClick = onOpenSettings)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.auto_kb_action_manage),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -668,6 +757,7 @@ private fun AutoKeyboardPanel(
 private fun CallStatusIndicator(
     isCallActive: Boolean,
     isAutoKeyboardActive: Boolean,
+    isMicHoldActive: Boolean,
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "active_dot_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -697,6 +787,7 @@ private fun CallStatusIndicator(
         Text(
             text = stringResource(
                 when {
+                    isCallActive && isAutoKeyboardActive && isMicHoldActive -> R.string.status_auto_mic_hold
                     isCallActive && isAutoKeyboardActive -> R.string.status_auto_active
                     isCallActive -> R.string.status_active
                     else -> R.string.status_standby
