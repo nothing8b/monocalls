@@ -58,4 +58,17 @@
     <string name="tile_subtitle_on_earpiece">ON · EAR</string>
     <string name="action_add_tile">ADD TILE</string>
     <string name="cd_add_tile">Add MonoCall toggle tile to Quick Settings panel</string>
+
+    <!-- Auto-Keyboard Accessibility -->
+    <string name="a11y_service_label">MonoCall Auto-Keyboard</string>
+    <string name="a11y_service_description">Detects when the on-screen keyboard opens or closes to automatically toggle speakerphone routing. Does not read screen text or microphone audio.</string>
+    <string name="auto_kb_label">AUTO-KEYBOARD</string>
+    <string name="auto_kb_enabled">ENABLED</string>
+    <string name="auto_kb_disabled">OFF</string>
+    <string name="auto_kb_action_enable">ENABLE</string>
+    <string name="auto_kb_action_manage">SETTINGS</string>
+    <string name="auto_kb_delay_label">STOP DELAY</string>
+    <string name="cd_open_a11y_settings">Open Accessibility settings to toggle MonoCall Auto-Keyboard</string>
+    <string name="cd_delay_option">Stop delay %1$d seconds after keyboard closes</string>
+    <string name="status_auto_active">AUTO · ACTIVE</string>
 </resources>

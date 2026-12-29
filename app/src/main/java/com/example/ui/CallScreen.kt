@@ -93,6 +93,8 @@ fun CallScreen(
     onCallButtonClick: () -> Unit,
     onToggleTheme: () -> Unit,
     onAddQuickTile: (() -> Unit)? = null,
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onSelectAutoStopDelay: (Int) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
 
@@ -193,7 +195,10 @@ fun CallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CallStatusIndicator(isCallActive = uiState.isCallActive)
+                    CallStatusIndicator(
+                        isCallActive = uiState.isCallActive,
+                        isAutoKeyboardActive = uiState.isAutoKeyboardActive,
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -223,12 +228,24 @@ fun CallScreen(
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     HardwareDiagnosticsPanel(
                         diagnostics = uiState.diagnostics,
                         telecomStatus = uiState.telecomStatusLabel,
                         isSilentStreamActive = uiState.isSilentStreamActive,
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    AutoKeyboardPanel(
+                        isEnabled = uiState.isAutoKeyboardEnabled,
+                        delaySeconds = uiState.autoStopDelaySeconds,
+                        onOpenSettings = onOpenAccessibilitySettings,
+                        onSelectDelay = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectAutoStopDelay(it)
+                        },
                     )
 
                     AnimatedVisibility(
@@ -467,7 +484,160 @@ private fun SectionHeaderRow(
 }
 
 @Composable
-private fun CallStatusIndicator(isCallActive: Boolean) {
+private fun AutoKeyboardPanel(
+    isEnabled: Boolean,
+    delaySeconds: Int,
+    onOpenSettings: () -> Unit,
+    onSelectDelay: (Int) -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val openCd = stringResource(R.string.cd_open_a11y_settings)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("auto_keyboard_panel"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isEnabled) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                        ),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${stringResource(R.string.auto_kb_label)} · ${
+                        stringResource(
+                            if (isEnabled) R.string.auto_kb_enabled else R.string.auto_kb_disabled,
+                        )
+                    }",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isEnabled) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(
+                        width = 1.dp,
+                        color = if (isEnabled) {
+                            MaterialTheme.colorScheme.outlineVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                    )
+                    .testTag("auto_kb_settings_button")
+                    .semantics { contentDescription = openCd }
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isEnabled) R.string.auto_kb_action_manage else R.string.auto_kb_action_enable,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.auto_kb_delay_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1, 2, 3).forEach { seconds ->
+                    val selected = seconds == delaySeconds
+                    val delayCd = stringResource(R.string.cd_delay_option, seconds)
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                            .testTag("delay_chip_${seconds}s")
+                            .semantics { contentDescription = delayCd }
+                            .clickable(role = Role.RadioButton, onClick = { onSelectDelay(seconds) })
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${seconds}s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallStatusIndicator(
+    isCallActive: Boolean,
+    isAutoKeyboardActive: Boolean,
+) {
     val pulseTransition = rememberInfiniteTransition(label = "active_dot_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
@@ -495,7 +665,11 @@ private fun CallStatusIndicator(isCallActive: Boolean) {
         }
         Text(
             text = stringResource(
-                if (isCallActive) R.string.status_active else R.string.status_standby,
+                when {
+                    isCallActive && isAutoKeyboardActive -> R.string.status_auto_active
+                    isCallActive -> R.string.status_active
+                    else -> R.string.status_standby
+                },
             ),
             style = MaterialTheme.typography.labelMedium,
             color = if (isCallActive) {

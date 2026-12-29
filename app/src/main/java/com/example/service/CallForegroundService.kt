@@ -15,14 +15,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.audio.AudioRouteController
-import com.example.audio.SilentVoiceStream
+import com.example.audio.OverrideOwner
+import com.example.audio.SpeakerOverrideEngine
 import com.example.data.AudioModeOption
 import com.example.data.AudioRoute
 import com.example.data.CallPhase
 import com.example.data.LastCallOutcome
 import com.example.data.formatDuration
-import com.example.telecom.TelecomCallBridge
 import com.example.tile.MonoCallTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +42,7 @@ data class CallSessionSnapshot(
     val audioRoute: AudioRoute = AudioRoute.SPEAKER,
     val elapsedSeconds: Long = 0L,
     val isSilentStreamActive: Boolean = false,
+    val isAutoKeyboardActive: Boolean = false,
     val lastOutcome: LastCallOutcome? = null,
 )
 
@@ -64,32 +64,22 @@ object CallSessionStore {
 }
 
 /**
- * Zero-microphone specialUse foreground service that replicates the three non-mic triggers
- * WhatsApp and Jitsi use to switch a stuck-headset Android phone onto built-in speakerphone:
- *  1. Self-managed TelecomManager ConnectionService call (ROUTE_SPEAKER / CallEndpoint.TYPE_SPEAKER)
- *  2. AudioManager.MODE_IN_COMMUNICATION + setCommunicationDevice(TYPE_BUILTIN_SPEAKER)
- *  3. Output-only silent AudioTrack (USAGE_VOICE_COMMUNICATION) looping zeros to engage the HAL mixer
- *
- * No microphone stream is ever opened, so dictation apps like Wispr Flow see zero recording lock.
+ * Zero-microphone specialUse foreground service for MANUAL sessions (started via app button
+ * or Quick Settings Tile). Shares SpeakerOverrideEngine with MonoCallAccessibilityService
+ * so manual and auto-keyboard modes coordinate cleanly without interfering with each other.
  */
 class CallForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    private lateinit var routeController: AudioRouteController
-    private lateinit var silentVoiceStream: SilentVoiceStream
     private lateinit var notificationManager: NotificationManager
 
     private var timerJob: Job? = null
-    private var callStartElapsedRealtime: Long = 0L
-    private var isSessionActive: Boolean = false
+    private var isServiceRunning: Boolean = false
     private var lastNotifiedSecond: Long = -1L
     private var lastNotifiedMode: AudioModeOption = AudioModeOption.COMMUNICATION
 
     override fun onCreate() {
         super.onCreate()
-        routeController = AudioRouteController(applicationContext)
-        silentVoiceStream = SilentVoiceStream()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
     }
@@ -111,25 +101,16 @@ class CallForegroundService : Service() {
                 val modeName = intent.getStringExtra(EXTRA_AUDIO_MODE)
                 val mode = AudioModeOption.entries.firstOrNull { it.name == modeName }
                 if (mode != null) {
-                    CallSessionStore.setAudioMode(mode)
-                    if (isSessionActive) {
-                        applyOverrideState(mode, CallSessionStore.state.value.audioRoute)
-                        refreshNotificationIfNeeded(force = true)
-                    }
-                    MonoCallTileService.requestUpdate(this)
+                    SpeakerOverrideEngine.updateMode(this, mode)
+                    if (isServiceRunning) refreshNotificationIfNeeded(force = true)
                 }
             }
             ACTION_UPDATE_ROUTE -> {
                 val routeName = intent.getStringExtra(EXTRA_AUDIO_ROUTE)
                 val route = AudioRoute.entries.firstOrNull { it.name == routeName }
                 if (route != null) {
-                    CallSessionStore.setAudioRoute(route)
-                    if (isSessionActive && CallSessionStore.state.value.audioMode == AudioModeOption.COMMUNICATION) {
-                        TelecomCallBridge.updateRoute(route)
-                        routeController.applyRoute(route)
-                        silentVoiceStream.updatePreferredDevice(routeController.findTargetOutputDevice(route))
-                    }
-                    MonoCallTileService.requestUpdate(this)
+                    SpeakerOverrideEngine.updateRoute(this, route)
+                    if (isServiceRunning) refreshNotificationIfNeeded(force = true)
                 }
             }
             ACTION_END_CALL -> {
@@ -140,11 +121,6 @@ class CallForegroundService : Service() {
     }
 
     private fun startCallSession(mode: AudioModeOption, route: AudioRoute) {
-        if (isSessionActive) return
-
-        CallSessionStore.setAudioMode(mode)
-        CallSessionStore.setAudioRoute(route)
-
         val initialNotification = buildNotification(elapsedSeconds = 0L, mode = mode)
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -167,90 +143,42 @@ class CallForegroundService : Service() {
             return
         }
 
-        isSessionActive = true
-        callStartElapsedRealtime = SystemClock.elapsedRealtime()
+        isServiceRunning = true
         lastNotifiedSecond = 0L
         lastNotifiedMode = mode
 
-        applyOverrideState(mode, route)
-
-        CallSessionStore.update {
-            it.copy(
-                phase = CallPhase.ACTIVE,
-                elapsedSeconds = 0L,
-                isSilentStreamActive = silentVoiceStream.isPlaying,
-                lastOutcome = null,
-            )
-        }
-        MonoCallTileService.requestUpdate(this)
+        // Promotes AUTO_KEYBOARD -> MANUAL cleanly if an auto session was already active.
+        SpeakerOverrideEngine.start(
+            context = this,
+            owner = OverrideOwner.MANUAL,
+            mode = mode,
+            route = route,
+        )
 
         startTimer()
     }
 
-    private fun applyOverrideState(mode: AudioModeOption, route: AudioRoute) {
-        if (mode == AudioModeOption.COMMUNICATION) {
-            // 1. Enter self-managed Telecom call (WhatsApp / Jitsi OS path)
-            TelecomCallBridge.startSelfManagedCall(applicationContext, route)
-            // 2. Enter MODE_IN_COMMUNICATION and lock speakerphone/earpiece device
-            routeController.enterCallAudioMode(route)
-            // 3. Start looping silent VOICE_COMMUNICATION AudioTrack to kick the audio HAL mux
-            val targetDevice = routeController.findTargetOutputDevice(route)
-            silentVoiceStream.start(targetDevice)
-        } else {
-            silentVoiceStream.stop()
-            TelecomCallBridge.endSelfManagedCall()
-            routeController.restoreDefaultAudioMode()
-        }
-        CallSessionStore.update { it.copy(isSilentStreamActive = silentVoiceStream.isPlaying) }
-    }
-
     private fun endCallSession() {
-        if (!isSessionActive) {
-            stopForegroundAndSelf()
-            return
-        }
-        isSessionActive = false
+        isServiceRunning = false
         timerJob?.cancel()
         timerJob = null
 
-        val finalElapsedSeconds = ((SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L)
-            .coerceAtLeast(CallSessionStore.state.value.elapsedSeconds)
-        val formattedDuration = formatDuration(finalElapsedSeconds)
-
-        silentVoiceStream.stop()
-        TelecomCallBridge.endSelfManagedCall()
-        routeController.restoreDefaultAudioMode()
-
-        CallSessionStore.update {
-            it.copy(
-                phase = CallPhase.IDLE,
-                elapsedSeconds = 0L,
-                isSilentStreamActive = false,
-                lastOutcome = LastCallOutcome.Ended(durationFormatted = formattedDuration),
-            )
-        }
-        MonoCallTileService.requestUpdate(this)
-
+        SpeakerOverrideEngine.stop(context = this, requestingOwner = null)
         stopForegroundAndSelf()
     }
 
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = serviceScope.launch {
-            while (isActive && isSessionActive) {
-                val elapsed = (SystemClock.elapsedRealtime() - callStartElapsedRealtime) / 1000L
-                val mode = CallSessionStore.state.value.audioMode
-                val route = CallSessionStore.state.value.audioRoute
-                // Re-assert communication route gently if system dropped it during FORCE SPKR.
-                if (mode == AudioModeOption.COMMUNICATION) {
-                    routeController.applyRoute(route)
+            while (isActive && isServiceRunning) {
+                val startRealtime = SpeakerOverrideEngine.sessionStartElapsedRealtime
+                val elapsed = if (startRealtime > 0L) {
+                    ((SystemClock.elapsedRealtime() - startRealtime) / 1000L).coerceAtLeast(0L)
+                } else {
+                    0L
                 }
-                CallSessionStore.update {
-                    it.copy(
-                        elapsedSeconds = elapsed,
-                        isSilentStreamActive = silentVoiceStream.isPlaying,
-                    )
-                }
+                SpeakerOverrideEngine.reinforceRouteIfNeeded(this@CallForegroundService)
+                CallSessionStore.update { it.copy(elapsedSeconds = elapsed) }
                 refreshNotificationIfNeeded(force = false)
                 delay(1000L)
             }
@@ -335,16 +263,15 @@ class CallForegroundService : Service() {
     private fun stopForegroundAndSelf() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+        MonoCallTileService.requestUpdate(this)
     }
 
     override fun onDestroy() {
         timerJob?.cancel()
         timerJob = null
-        if (isSessionActive) {
-            isSessionActive = false
-            silentVoiceStream.stop()
-            TelecomCallBridge.endSelfManagedCall()
-            routeController.restoreDefaultAudioMode()
+        if (isServiceRunning) {
+            isServiceRunning = false
+            SpeakerOverrideEngine.stop(context = this, requestingOwner = OverrideOwner.MANUAL)
         }
         serviceScope.cancel()
         super.onDestroy()
