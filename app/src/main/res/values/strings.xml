@@ -1,0 +1,67 @@
+<resources>
+    <string name="app_name">MonoCall</string>
+
+    <!-- Status & Header -->
+    <string name="offline_badge">OFFLINE</string>
+    <string name="status_standby">STANDBY</string>
+    <string name="status_active">CALL ACTIVE</string>
+    <string name="status_permission_needed">MIC REQUIRED</string>
+    <string name="status_recording_saved">SAVED LOCAL</string>
+    <string name="status_recording_deleted">AUTO-DELETED</string>
+    <string name="status_error">ERROR</string>
+
+    <!-- Retention Toggle -->
+    <string name="retention_keep">KEEP</string>
+    <string name="retention_keep_full">Keep Recording</string>
+    <string name="retention_auto_delete">DELETE</string>
+    <string name="retention_auto_delete_full">Auto-Delete</string>
+    <string name="retention_label">AFTER CALL</string>
+    <string name="cd_retention_keep">Keep recording after call ends</string>
+    <string name="cd_retention_delete">Auto-delete recording after call ends</string>
+
+    <!-- Audio Route -->
+    <string name="route_label">AUDIO ROUTE</string>
+    <string name="route_speaker">SPEAKER</string>
+    <string name="route_earpiece">EARPIECE</string>
+    <string name="cd_route_speaker">Route audio to speakerphone</string>
+    <string name="cd_route_earpiece">Route audio to earpiece or headphones</string>
+
+    <!-- Call Controls -->
+    <string name="action_start_call">START CALL</string>
+    <string name="action_end_call">END CALL</string>
+    <string name="cd_start_call">Start simulated offline call and begin local recording</string>
+    <string name="cd_end_call">End simulated call</string>
+    <string name="timer_initial">00:00</string>
+    <string name="codec_spec">8 kHz · AMR-NB · 12.2 kbps</string>
+    <string name="codec_spec_aac">8 kHz · AAC · 16 kbps</string>
+
+    <!-- Permission Feedback -->
+    <string name="permission_rationale">Microphone access is required to capture local low-bitrate audio during simulated calls. Audio never leaves this device.</string>
+    <string name="permission_grant_button">GRANT MIC</string>
+    <string name="permission_settings_button">OPEN SETTINGS</string>
+    <string name="permission_denied_title">MIC ACCESS DENIED</string>
+    <string name="permission_denied_permanently">Enable microphone permission in system settings to record offline calls.</string>
+
+    <!-- Saved Recordings Drawer / Modal -->
+    <string name="recordings_button_count">SAVED (%1$d)</string>
+    <string name="recordings_title">LOCAL ARCHIVE</string>
+    <string name="recordings_empty">NO SAVED RECORDINGS</string>
+    <string name="recordings_empty_hint">Switch to KEEP before ending a call to retain audio on this device.</string>
+    <string name="cd_play_recording">Play recording</string>
+    <string name="cd_stop_playback">Stop playback</string>
+    <string name="cd_delete_recording">Delete recording</string>
+    <string name="cd_close_archive">Close saved recordings</string>
+    <string name="cd_open_archive">Open saved recordings</string>
+    <string name="cd_toggle_theme">Toggle black or white monochrome theme</string>
+    <string name="cd_mic_level">Live microphone signal level</string>
+    <string name="last_outcome_saved">SAVED · %1$s (%2$s)</string>
+    <string name="last_outcome_deleted">DELETED · %1$s DISCARDED</string>
+    <string name="error_recorder_start">Unable to initialize microphone recorder.</string>
+    <string name="error_recorder_stop">Recording stopped with error; file removed.</string>
+    <string name="error_playback">Unable to play this audio file.</string>
+    <string name="confirm_delete_all">CLEAR ALL</string>
+    <string name="label_storage_used">%1$s LOCAL</string>
+    <string name="label_recording_meta">%1$s · %2$s · %3$s</string>
+    <string name="label_recording_badge">REC</string>
+    <string name="label_no_network">NO NETWORK</string>
+</resources>
