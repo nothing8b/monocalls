@@ -1,0 +1,8 @@
+- a simple app
+- specific solution for a very specific problem
+- in case your device have a hardware issue that shows headphone connected even if its not
+- and need to try a specific app that works on call on speakerphone mode
+- it emulates that speakerphone mode without calling anyone
+- thats why monocall
+- doesnt makes sense, dont have to either
+- it may sound crazy to other, if not, then they are crazy, cause it sounds crazy to me
